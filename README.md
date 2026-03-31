@@ -1,5 +1,7 @@
 # Boulio - Showcase technique
 
+**🌐 [boulio.com](https://boulio.com)**
+
 > Extraits de code d'une plateforme communautaire dediee a la petanque (400 000 licencies FFPJP + passionnes).
 > Ce depot presente un flux fonctionnel complet (**Post**) de bout en bout, du backend au frontend.
 
@@ -12,7 +14,7 @@
 ### Backend
 - **PHP 8.3** / **Symfony 7.4**
 - **Doctrine ORM 3** / **PostgreSQL 16**
-- **Mercure** (SSE) — temps reel (chat, notifications, feed)
+- **Mercure** (SSE) — temps reel (chat, notifications, DM, feed)
 - **Redis 7** — cache (mots interdits, resultats FFPJP, statuts YouTube)
 - **Lexik JWT** — authentification en cookie HttpOnly (pas de localStorage)
 
@@ -25,8 +27,12 @@
 - **React Hook Form** + **Zod** — formulaires et validation
 
 ### DevOps
-- **Docker** + **Docker Compose** — environnement local et production
+- **Docker** + **Docker Compose** — environnement local
 - **Coolify** — CI/CD et deploiement VPS
+  - Application deployee comme service Docker sur VPS
+  - **PostgreSQL 16** provisionne comme ressource Coolify (managed) : volume persistant, backups automatiques, accessible uniquement depuis le reseau interne Docker (pas expose publiquement)
+  - **Redis 7** provisionne de la meme facon
+  - Variables d'environnement gerees dans l'interface Coolify (pas de `.env` en production)
 - **Nginx** — reverse proxy avec headers securite
 
 ---
@@ -168,6 +174,32 @@ boulio-showcase/
 
 ---
 
+## Securite
+
+### JWT en cookie HttpOnly
+
+Le token JWT est stocke dans un cookie `HttpOnly + Secure + SameSite=Strict` — jamais dans le `localStorage` ni dans un header `Authorization` manuel. Cela protege contre les attaques XSS (JavaScript ne peut pas lire le cookie) et CSRF (SameSite=Strict bloque les requetes cross-site).
+
+### Autorisations par Voter Symfony
+
+Aucune verification de role dans les controllers — tout est delegue a des Voters Symfony. Le `PostVoter` encapsule les regles metier : edition reservee a l'auteur, suppression autorisee a l'auteur, au moderateur ou a l'admin.
+
+> Voir [`backend/Security/PostVoter.php`](backend/Security/PostVoter.php) et [`backend/Security/CommentVoter.php`](backend/Security/CommentVoter.php)
+
+### Moderation automatique (Redis)
+
+Les mots interdits sont charges en memoire depuis Redis (cache permanent, `TTL = 0`). Chaque contenu soumis est verifie sans acces BDD. Le cache est invalide uniquement quand un admin modifie la liste.
+
+> Voir [`backend/Service/ModerationService.php`](backend/Service/ModerationService.php)
+
+### Headers de securite Nginx
+
+`X-Frame-Options`, `X-Content-Type-Options`, `HSTS`, `Permissions-Policy` et une CSP stricte sont configures sur toutes les reponses. Les fichiers `.php` hors `index.php` et les repertoires sensibles (`/config`, `/vendor`, `/var`) retournent 404.
+
+> Voir [`devops/default.conf`](devops/default.conf)
+
+---
+
 ## La plateforme complete
 
 Boulio ne se limite pas aux posts. La plateforme inclut egalement :
@@ -185,4 +217,6 @@ Boulio ne se limite pas aux posts. La plateforme inclut egalement :
 
 ## Contact
 
-Developpe par un developpeur full-stack freelance specialise Symfony / React / TypeScript.
+Developpe par **Christophe THEVENET**, developpeur full-stack freelance specialise Symfony / React / SQL.
+
+[christophethevenet.fr](https://christophethevenet.fr)
