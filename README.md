@@ -3,7 +3,9 @@
 > **Projet conçu, architecturé et développé entièrement assisté par Claude AI et Claude Code (Anthropic)**  
 > De la conception à la mise en production — cahiers des charges, MCD, maquettes, code backend et frontend.
 
+
 🌐 **[boulio.com](https://boulio.com)** — déployé en production
+
 
 ![PHP](https://img.shields.io/badge/PHP_8.3-777BB4?style=flat&logo=PHP&logoColor=white)
 ![Symfony](https://img.shields.io/badge/Symfony_7.4-000000?style=flat&logo=Symfony&logoColor=white)
@@ -38,13 +40,15 @@ C'est aussi une vitrine de mon savoir-faire en tant que développeur full-stack 
 Ce projet illustre mon workflow avec l'IA comme co-pilote de développement professionnel.
 
 **Conception avec Claude.ai**
+- plan d'action détaillé, découpé en étapes et tâches
 - Cahiers des charges fonctionnel et technique (v2, en production)
 - Modélisation de la base de données (20+ tables, MCD Merise)
 - Choix d'architecture : j'ai défini la stack et les grandes lignes, Claude a challengé les choix et aidé à les affiner au fil des échanges
-- Maquettes et charte graphique
+- Maquettes et charte graphique avec Figma 
 
 **Développement avec Claude Code**
 - Génération et itération du code backend (Symfony) et frontend (React + TypeScript)
+- Evolution feature par feature
 - Debugging, refactoring, revues d'architecture, de sécurité, et d'optimisation
 - Rédaction de la documentation technique
 
