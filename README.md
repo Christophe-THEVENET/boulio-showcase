@@ -31,7 +31,7 @@
 
 Je suis joueur de pétanque. Et comme beaucoup de joueurs, je navigue entre le site FFPJP pour les résultats (peu ergonomique), Facebook pour les discussions, YouTube pour suivre les lives, sans jamais avoir un outil fait pour nous.
 
-Boulio centralise tout ça en une seule plateforme : réseau social, blog, forum, résultats FFPJP, diffusions YouTube en direct et chat en temps réel. Cible : 400 000 licenciés FFPJP et les joueurs non licenciés et les passionés.
+Boulio centralise tout ça en une seule plateforme : réseau social, blog, forum, résultats FFPJP, diffusions YouTube en direct et chat en temps réel. Cible : 400 000 licenciés FFPJP et les joueurs non licenciés et les passionnés.
 
 C'est aussi une vitrine de mon savoir-faire en tant que développeur full-stack freelance — le code de ce dépôt est un extrait fonctionnel complet (flux Post, de bout en bout).
 
@@ -54,7 +54,7 @@ Ce projet illustre mon workflow avec l'IA comme co-pilote de développement prof
 - Debugging, refactoring, revues d'architecture, de sécurité, et d'optimisation
 - Rédaction de la documentation technique
 
-Le résultat : une application full-stack complète, déployée en production, développée en solo avec une productivité qui n'aurait pas été possible autrement. C'est ce que le développement assisté par IA permet aujourd'hui quand on sait l'utiliser.
+Le résultat : une application full-stack complète, déployée en production, développée en solo en 1 mois et demi, avec une productivité qui n'aurait pas été possible autrement. C'est ce que le développement assisté par IA permet aujourd'hui quand on sait l'utiliser.
 
 ---
 
@@ -104,6 +104,10 @@ Request → Controller → Service → Repository → Entity/DTO → JsonRespons
 - **EventSubscribers** — effets de bord découplés (notifications après like, commentaire, repost)
 
 Principes appliqués : SOLID, Repository pattern, Observer pattern, séparation des responsabilités.
+
+L'API REST est construite avec des **controllers Symfony natifs** (pas d'API Platform) — préfixe `/api/v1/`, format JSON exclusivement, auth JWT en cookie HttpOnly, CSRF token sur toutes les mutations. Elle couvre une cinquantaine d'endpoints répartis sur 9 domaines fonctionnels (auth, posts, commentaires, forum, blog, notifications, YouTube, résultats, admin).
+
+> Voir [`docs/technical-specifications.md`](docs/technical-specifications.md) pour la liste complète.
 
 ---
 
