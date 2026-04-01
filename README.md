@@ -3,10 +3,10 @@
 > **Projet conçu, architecturé et développé entièrement assisté par Claude AI et Claude Code (Anthropic)**  
 > De la conception à la mise en production — cahiers des charges, MCD, maquettes, code backend et frontend.
 
+  
+🌐 **[boulio.com](https://boulio.com)** — déployé en production  
 
-🌐 **[boulio.com](https://boulio.com)** — déployé en production
-
-
+  
 ![PHP](https://img.shields.io/badge/PHP_8.3-777BB4?style=flat&logo=PHP&logoColor=white)
 ![Symfony](https://img.shields.io/badge/Symfony_7.4-000000?style=flat&logo=Symfony&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL_16-4169E1?style=flat&logo=PostgreSQL&logoColor=white)
