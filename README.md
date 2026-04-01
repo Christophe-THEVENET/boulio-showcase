@@ -1,222 +1,182 @@
-# Boulio - Showcase technique
+# Boulio — Plateforme communautaire dédiée à la pétanque
 
-**🌐 [boulio.com](https://boulio.com)**
+> **Projet conçu, architecturé et développé entièrement assisté par Claude AI et Claude Code (Anthropic)**  
+> De la conception à la mise en production — cahiers des charges, MCD, maquettes, code backend et frontend.
 
-> Extraits de code d'une plateforme communautaire dediee a la petanque (400 000 licencies FFPJP + passionnes).
-> Ce depot presente un flux fonctionnel complet (**Post**) de bout en bout, du backend au frontend.
+🌐 **[boulio.com](https://boulio.com)** — déployé en production
 
-**Le code source complet est dans un depot prive.** Ce repo est une vitrine technique.
+![PHP](https://img.shields.io/badge/PHP_8.3-777BB4?style=flat&logo=PHP&logoColor=white)
+![Symfony](https://img.shields.io/badge/Symfony_7.4-000000?style=flat&logo=Symfony&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL_16-4169E1?style=flat&logo=PostgreSQL&logoColor=white)
+![Redis](https://img.shields.io/badge/Redis_7-DC382D?style=flat&logo=Redis&logoColor=white)
+![Mercure](https://img.shields.io/badge/Mercure_SSE-FF6B35?style=flat)
+![React](https://img.shields.io/badge/React_19-61DAFB?style=flat&logo=React&logoColor=black)
+![TypeScript](https://img.shields.io/badge/TypeScript_5-3178C6?style=flat&logo=TypeScript&logoColor=white)
+![TanStack Query](https://img.shields.io/badge/TanStack_Query-FF4154?style=flat&logo=ReactQuery&logoColor=white)
+![TanStack Router](https://img.shields.io/badge/TanStack_Router-FF4154?style=flat)
+![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS_4-06B6D4?style=flat&logo=TailwindCSS&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-2496ED?style=flat&logo=Docker&logoColor=white)
+![Coolify](https://img.shields.io/badge/Coolify-6C47FF?style=flat)
+
+---
+
+## Le projet
+
+Je suis joueur de pétanque. Et comme beaucoup de joueurs, je navigue entre le site FFPJP pour les résultats (peu ergonomique), Facebook pour les discussions, YouTube pour suivre les lives, sans jamais avoir un outil fait pour nous.
+
+Boulio centralise tout ça en une seule plateforme : réseau social, blog, forum, résultats FFPJP, diffusions YouTube en direct et chat en temps réel. Cible : 400 000 licenciés FFPJP et les joueurs non licenciés et les passionés.
+
+C'est aussi une vitrine de mon savoir-faire en tant que développeur full-stack freelance — le code de ce dépôt est un extrait fonctionnel complet (flux Post, de bout en bout).
+
+---
+
+## Développé avec Claude AI — du début à la fin
+
+Ce projet illustre mon workflow avec l'IA comme co-pilote de développement professionnel.
+
+**Conception avec Claude.ai**
+- Cahiers des charges fonctionnel et technique (v2, en production)
+- Modélisation de la base de données (20+ tables, MCD Merise)
+- Choix d'architecture : j'ai défini la stack et les grandes lignes, Claude a challengé les choix et aidé à les affiner au fil des échanges
+- Maquettes et charte graphique
+
+**Développement avec Claude Code**
+- Génération et itération du code backend (Symfony) et frontend (React + TypeScript)
+- Debugging, refactoring, revues d'architecture, de sécurité, et d'optimisation
+- Rédaction de la documentation technique
+
+Le résultat : une application full-stack complète, déployée en production, développée en solo avec une productivité qui n'aurait pas été possible autrement. C'est ce que le développement assisté par IA permet aujourd'hui quand on sait l'utiliser.
 
 ---
 
 ## Stack technique
 
 ### Backend
-- **PHP 8.3** / **Symfony 7.4**
-- **Doctrine ORM 3** / **PostgreSQL 16**
-- **Mercure** (SSE) — temps reel (chat, notifications, DM, feed)
-- **Redis 7** — cache (mots interdits, resultats FFPJP, statuts YouTube)
-- **Lexik JWT** — authentification en cookie HttpOnly (pas de localStorage)
+| Technologie | Rôle |
+|---|---|
+| PHP 8.3 / Symfony 7.4 | Framework backend |
+| Doctrine ORM 3 / PostgreSQL 16 | Persistance des données |
+| Mercure (SSE) | Temps réel — chat, notifications, DM |
+| Redis 7 | Cache — mots interdits, résultats FFPJP, statuts YouTube |
+| Lexik JWT | Auth en cookie HttpOnly (pas de localStorage) |
+| Resend | Emails transactionnels |
+| Cloudflare Turnstile | Anti-bot à l'inscription |
 
 ### Frontend
-- **React 19** + **TypeScript 5** (strict, zero `any`)
-- **TanStack Router** — routing type-safe
-- **TanStack Query** — state serveur, cache, mutations optimistes
-- **Zustand** — state client
-- **Tailwind CSS 4** + **shadcn/ui**
-- **React Hook Form** + **Zod** — formulaires et validation
+| Technologie | Rôle |
+|---|---|
+| React 19 + TypeScript 5 (strict, zéro `any`) | Framework UI |
+| TanStack Router | Routing type-safe |
+| TanStack Query | State serveur, cache, mutations optimistes |
+| Zustand | State client |
+| Tailwind CSS 4 + shadcn/ui | Styling |
+| React Hook Form + Zod | Formulaires et validation |
 
 ### DevOps
-- **Docker** + **Docker Compose** — environnement local
-- **Coolify** — CI/CD et deploiement VPS
-  - Application deployee comme service Docker sur VPS
-  - **PostgreSQL 16** provisionne comme ressource Coolify (managed) : volume persistant, backups automatiques, accessible uniquement depuis le reseau interne Docker (pas expose publiquement)
-  - **Redis 7** provisionne de la meme facon
-  - Variables d'environnement gerees dans l'interface Coolify (pas de `.env` en production)
-- **Nginx** — reverse proxy avec headers securite
+- Docker + Docker Compose — environnement local
+- Coolify — CI/CD et déploiement VPS (Hetzner)
+- PostgreSQL et Redis provisionnés comme ressources managées Coolify
+- Traefik — reverse proxy + SSL Let's Encrypt automatique
+- Auto-déploiement sur push `main` via GitHub App
 
 ---
 
-## Architecture backend
+## Architecture
 
 ```
-Request -> Controller -> Service -> Repository -> Entity/DTO -> JsonResponse
+Request → Controller → Service → Repository → Entity/DTO → JsonResponse
 ```
 
-- **Controllers** : routing, validation requete, appel service, retour JSON. Legers, aucune logique metier.
-- **Services** : logique metier, orchestration, appels repositories.
-- **Repositories** : requetes Doctrine/SQL, pas de logique metier.
-- **DTOs** : transfert de donnees entre couches, validation (Symfony Validator), serialisation JSON.
-- **Voters** : autorisations par ressource (pas de `if isAdmin()` dans les controllers).
-- **EventSubscribers** : effets de bord decouples (notifications apres like/repost/commentaire).
+- **Controllers** — légers, aucune logique métier
+- **Services** — orchestration et logique métier
+- **Repositories** — requêtes Doctrine uniquement
+- **DTOs** — jamais de sérialisation directe des entités
+- **Voters** — autorisations par ressource, aucun `isAdmin()` dans les controllers
+- **EventSubscribers** — effets de bord découplés (notifications après like, commentaire, repost)
 
-### Principes appliques
-- **SOLID** systematiquement
-- **Separation des responsabilites** — controllers legers, logique dans les services
-- **Pattern Repository** — acces donnees isole
-- **Pattern Observer** — EventSubscribers pour le decouplage
-- **DTOs** — jamais de serialisation directe des entites (securite + flexibilite)
+Principes appliqués : SOLID, Repository pattern, Observer pattern, séparation des responsabilités.
 
 ---
 
-## Points techniques notables
+## Choix techniques clés
 
-### Algorithme de feed "Tendances"
+**JWT en cookie HttpOnly**  
+Le token n'est jamais exposé au JavaScript — protection XSS native. Cookie `Secure` + `SameSite=Strict` en production.
 
-Le tri par tendances utilise un score calcule directement en SQL natif cote PostgreSQL :
+**Compteurs dénormalisés**  
+`likesCount`, `commentsCount`, `repostsCount` sur `Post` — mis à jour dans les Services via méthodes encapsulées. Performances du feed sans agrégats SQL à chaque requête.
 
-```sql
-score = (likes_count * 2 + comments_count * 3 + reposts_count * 2)
-        / (EXTRACT(EPOCH FROM NOW() - created_at) / 3600 + 1)
-```
+**Modération automatique (Redis)**  
+Les mots interdits sont chargés en Set Redis au démarrage — vérification sans accès BDD, invalidation uniquement quand l'admin modifie la liste.
 
-**Pourquoi ce choix :** les compteurs sont denormalises sur l'entite Post (`likesCount`, `commentsCount`, `repostsCount`), ce qui evite des `COUNT(*)` couteux et permet un calcul de score en une seule requete SQL sans jointures.
+**Temps réel sélectif**  
+Mercure (SSE) pour chat, DM et notifications. Le feed social utilise le polling TanStack Query (60s) — pas de surcharge connexions SSE pour le cas d'usage le moins critique.
 
-> Voir [`backend/Repository/PostRepository.php`](backend/Repository/PostRepository.php) — methode `getTrendingPostIds()`
-
-### Moderation automatique via Redis
-
-Les mots interdits sont charges depuis la base de donnees dans un cache Redis permanent. Chaque contenu soumis est verifie contre cette liste en O(n) sans acces BDD. Le cache est invalide uniquement quand un admin ajoute/supprime un mot.
-
-> Voir [`backend/Service/ModerationService.php`](backend/Service/ModerationService.php)
-
-### Autorisations par Voter
-
-Chaque action sensible (edit, delete) passe par un Voter Symfony qui encapsule les regles d'autorisation :
-- **Edit** : auteur uniquement
-- **Delete** : auteur OU moderateur OU admin
-
-Aucune verification de role dans les controllers — tout est delegue aux Voters.
-
-> Voir [`backend/Security/PostVoter.php`](backend/Security/PostVoter.php)
-
-### Authentification JWT en cookie HttpOnly
-
-Le token JWT est stocke dans un cookie `HttpOnly + Secure + SameSite=Strict`, jamais dans le localStorage ou un header Authorization manuel. Cela protege contre les attaques XSS (JavaScript ne peut pas lire le cookie).
-
-### Temps reel avec Mercure (SSE)
-
-Le feed, le chat et les notifications utilisent Mercure (Server-Sent Events) plutot que des WebSockets. Mercure s'integre nativement avec Symfony et permet un push serveur unidirectionnel performant.
-
-> Voir [`frontend/hooks/useFeedMercure.ts`](frontend/hooks/useFeedMercure.ts)
-
-### Event-Driven Architecture
-
-Les effets de bord (notifications) sont decouples des actions principales via des Events Symfony :
-- `PostLikedEvent` -> `PostLikedSubscriber` -> creation notification
-- `PostRepostedEvent` -> `PostRepostedSubscriber` -> creation notification
-- `PostCommentedEvent` -> `PostCommentedSubscriber` -> creation notification
-
-Cela respecte le **principe ouvert/ferme** (Open/Closed) : ajouter un nouvel effet de bord ne modifie pas le service existant.
+**Résultats FFPJP**  
+Non persistés en base — scrapés à la demande via Symfony HttpClient + DomCrawler, cachés 15 minutes dans Redis par département.
 
 ---
 
-## Structure de ce depot
+## Ce que contient ce dépôt
+
+Extrait fonctionnel complet autour du flux **Post** :
 
 ```
-boulio-showcase/
-|
-|-- backend/
-|   |-- Entity/            # Post, PostMedia, Like, Repost, Comment
-|   |-- Repository/        # PostRepository (algo tendances), CommentRepository
-|   |-- Service/           # PostService, PostMediaService, ModerationService
-|   |-- Controller/        # PostController (REST API)
-|   |-- DTO/
-|   |   |-- Post/          # CreatePostRequest, UpdatePostRequest, PostResponse
-|   |   |-- Comment/       # CreateCommentRequest, CommentResponse
-|   |-- Security/          # PostVoter, CommentVoter
-|   |-- Event/             # PostLikedEvent, PostRepostedEvent, PostCommentedEvent
-|   |-- EventSubscriber/   # Subscribers de notification
-|
-|-- frontend/
-|   |-- types/             # Interfaces TypeScript (Post, Comment, Media...)
-|   |-- api/               # Hooks TanStack Query (queries, mutations, cache)
-|   |-- components/        # PostCard, PostFeed (infinite scroll), CreatePostModal
-|   |-- hooks/             # useFeedMercure (temps reel SSE)
-|   |-- pages/             # Page d'accueil avec feed
-|
-|-- devops/
-|   |-- docker-compose.yml # Stack complete (PHP, Nginx, PostgreSQL, Redis, Mercure)
-|   |-- default.conf       # Config Nginx (reverse proxy, headers securite)
-|   |-- Dockerfile         # Build PHP custom
-|
-|-- docs/
-|   |-- technical-specifications.md  # API REST, auth, architecture, endpoints
-|   |-- mcd.md                       # Modelisation BDD (20 tables)
-|   |-- design-system.md            # Design system complet (couleurs, typos, composants)
+backend/
+├── Entity/         Post, PostMedia, Like, Repost, Comment
+├── Repository/     PostRepository (algo tendances DQL), CommentRepository
+├── Service/        PostService, PostMediaService, ModerationService
+├── Controller/     PostController (REST API)
+├── DTO/            CreatePostRequest, UpdatePostRequest, PostResponse, CommentResponse
+├── Security/       PostVoter, CommentVoter
+├── Event/          PostLikedEvent, PostRepostedEvent, PostCommentedEvent
+└── EventSubscriber/ Subscribers de notification
+
+frontend/
+├── types/          Interfaces TypeScript (Post, Comment, Media...)
+├── api/            Hooks TanStack Query (queries, mutations, cache)
+├── components/     PostCard, PostFeed (infinite scroll), CreatePostModal
+├── hooks/          useFeedMercure (SSE temps réel)
+└── pages/          Page d'accueil avec feed
+
+devops/
+├── docker-compose.yml
+├── default.conf    Config Nginx (reverse proxy, headers sécurité)
+└── Dockerfile
+
+docs/
+├── technical-specifications.md
+├── mcd.md
+└── design-system.md
 ```
 
 ---
 
-## Flux complet d'un Post
+## La plateforme complète
 
-### Backend : creation d'un post
+Ce dépôt expose le flux Post. L'application en production inclut également :
 
-1. **`PostController::create()`** — recoit la requete, valide via `CreatePostRequest` (DTO + Symfony Validator)
-2. **`PostService::create()`** — logique metier : moderation du contenu, persistance, publication Mercure
-3. **`ModerationService::shouldBlock()`** — verifie les mots interdits (cache Redis)
-4. **`PostMediaService::attachToPost()`** — gestion des fichiers (images, documents) via Flysystem
-5. **`PostResponse::fromEntity()`** — serialisation de l'entite en DTO de reponse
-
-### Backend : interaction (like)
-
-1. **`PostController::like()`** — verifie l'authentification, appelle le service
-2. **`PostService::like()`** — cree le Like, incremente `likesCount` (compteur denormalise), dispatche `PostLikedEvent`
-3. **`PostLikedSubscriber`** — ecoute l'event, cree une notification pour l'auteur du post
-
-### Frontend : affichage du feed
-
-1. **`index.tsx`** — page d'accueil, monte le composant `PostFeed`
-2. **`PostFeed.tsx`** — infinite scroll, tri (chrono/tendances/abonnements), skeleton loading
-3. **`posts.ts`** — hooks TanStack Query (`useInfinitePostsQuery`) avec gestion du cache et pagination
-4. **`PostCard.tsx`** — affichage complet d'un post (medias, likes, commentaires imbriques, actions)
-5. **`useFeedMercure.ts`** — ecoute les nouveaux posts en temps reel via SSE, affiche "X nouveaux posts"
-
----
-
-## Securite
-
-### JWT en cookie HttpOnly
-
-Le token JWT est stocke dans un cookie `HttpOnly + Secure + SameSite=Strict` — jamais dans le `localStorage` ni dans un header `Authorization` manuel. Cela protege contre les attaques XSS (JavaScript ne peut pas lire le cookie) et CSRF (SameSite=Strict bloque les requetes cross-site).
-
-### Autorisations par Voter Symfony
-
-Aucune verification de role dans les controllers — tout est delegue a des Voters Symfony. Le `PostVoter` encapsule les regles metier : edition reservee a l'auteur, suppression autorisee a l'auteur, au moderateur ou a l'admin.
-
-> Voir [`backend/Security/PostVoter.php`](backend/Security/PostVoter.php) et [`backend/Security/CommentVoter.php`](backend/Security/CommentVoter.php)
-
-### Moderation automatique (Redis)
-
-Les mots interdits sont charges en memoire depuis Redis (cache permanent, `TTL = 0`). Chaque contenu soumis est verifie sans acces BDD. Le cache est invalide uniquement quand un admin modifie la liste.
-
-> Voir [`backend/Service/ModerationService.php`](backend/Service/ModerationService.php)
-
-### Headers de securite Nginx
-
-`X-Frame-Options`, `X-Content-Type-Options`, `HSTS`, `Permissions-Policy` et une CSP stricte sont configures sur toutes les reponses. Les fichiers `.php` hors `index.php` et les repertoires sensibles (`/config`, `/vendor`, `/var`) retournent 404.
-
-> Voir [`devops/default.conf`](devops/default.conf)
-
----
-
-## La plateforme complete
-
-Boulio ne se limite pas aux posts. La plateforme inclut egalement :
-
-- **Forum** — 5 categories, threads, reponses
-- **Blog** — articles avec workflow de validation contributeur
-- **Chat live** — salon global en temps reel (Mercure)
-- **Resultats FFPJP** — carte SVG interactive, scraping + cache Redis
-- **YouTube** — chaines petanque, detection de lives automatique
-- **Notifications** — 7 types, preferences par utilisateur, temps reel
-- **Moderation** — pipeline auto + file de signalements
-- **Admin** — back-office complet (membres, roles, contenus)
+- **Forum** — 5 catégories, threads, réponses
+- **Blog** — articles, workflow de validation contributeur, TipTap
+- **Chat live** — salon global temps réel (Mercure SSE)
+- **Messages directs** — conversations privées 1-to-1
+- **YouTube** — chaînes pétanque, détection de lives automatique (API v3)
+- **Résultats FFPJP** — carte SVG France interactive, scraping + cache Redis
+- **Notifications** — 7 types, préférences par utilisateur, temps réel
+- **Modération** — pipeline automatique + file de signalements
+- **Back-office admin** — membres, rôles, contenus, broadcast
 
 ---
 
 ## Contact
 
-Developpe par **Christophe THEVENET**, developpeur full-stack freelance specialise Symfony / React / SQL.
+**Christophe THEVENET — DIGITOB**  
+Développeur web full-stack freelance — Symfony / React / TypeScript
 
-[christophethevenet.fr](https://christophethevenet.fr)
+🌐 [christophethevenet.fr](https://christophethevenet.fr)  
+📧 digitob@yahoo.com  
+💼 Disponible pour missions freelance
+
+---
+
+*Code source complet dans un dépôt privé. Ce dépôt est une vitrine technique.*
