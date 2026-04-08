@@ -472,8 +472,8 @@ JWT_PUBLIC_KEY=%kernel.project_dir%/config/jwt/public.pem
 JWT_PASSPHRASE=
 
 # Mercure
-MERCURE_URL=https://boulio.fr/.well-known/mercure
-MERCURE_PUBLIC_URL=https://boulio.fr/.well-known/mercure
+MERCURE_URL=
+MERCURE_PUBLIC_URL=
 MERCURE_JWT_SECRET=
 
 # Redis

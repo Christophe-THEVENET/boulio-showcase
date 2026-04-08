@@ -1,4 +1,5 @@
-# Boulio — Plateforme communautaire dédiée à la pétanque
+# Boulio — Showcase technique
+### Plateforme communautaire dédiée à la pétanque  
 
 > **Projet conçu seul, architecturé et développé entièrement assisté par Claude AI et Claude Code (Anthropic)**  
 > De la conception à la mise en production — cahiers des charges, MCD, maquettes, code backend et frontend.
