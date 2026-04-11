@@ -131,6 +131,24 @@ Non persistés en base — scrapés à la demande via Symfony HttpClient + DomCr
 
 ---
 
+## Déploiement
+
+**Infrastructure**  
+VPS Hetzner sécurisé (firewall, SSH hardened, fail2ban), déployé avec Docker via Coolify et ses ressources natives (PostgreSQL, Redis, provisionnés directement dans Coolify).
+
+**CI/CD**  
+Auto-déploiement sur push `main` via GitHub App + Coolify. Reverse proxy Traefik avec SSL Let's Encrypt automatique.
+
+**Backups**  
+Crons configurés sur le VPS pour des sauvegardes automatiques régulières (base de données + fichiers uploadés + config Coolify). Commande de rapatriement pour télécharger l'ensemble des backups en local sur mon poste.
+
+**Monitoring**  
+- **Umami** — analytics de trafic (auto-hébergé, RGPD-friendly)
+- **Uptime Kuma** — monitoring de disponibilité et alertes de statut
+- Hetzner Cloud Console — monitoring des ressources VPS (CPU, RAM, disque)
+
+---
+
 ## Ce que contient ce dépôt
 
 Extrait fonctionnel complet autour du flux **Post** :
