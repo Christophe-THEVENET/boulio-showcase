@@ -11,7 +11,7 @@ type Sort = 'chrono' | 'trending' | 'following'
 
 function PostCardSkeleton() {
   return (
-    <div className="animate-pulse rounded-xl bg-boulio-card p-4">
+    <div aria-hidden="true" className="animate-pulse rounded-xl bg-boulio-card p-4">
       <div className="flex items-center gap-3">
         <div className="h-9 w-9 rounded-full bg-boulio-surface" />
         <div className="space-y-1.5">
@@ -84,18 +84,20 @@ export function PostFeed() {
   const isEmpty = !isLoading && posts.length === 0
 
   return (
-    <div>
+    <section aria-labelledby="feed-heading">
       {/* Header */}
-      <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <h2 className="font-comfortaa text-lg font-bold text-boulio-text">
+      <header className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <h2 id="feed-heading" className="font-comfortaa text-lg font-bold text-boulio-text">
           Publications
         </h2>
 
-        <div className="flex gap-1 rounded-lg bg-boulio-card p-1 self-start sm:self-auto">
+        <div role="group" aria-label="Trier les publications" className="flex gap-1 rounded-lg bg-boulio-card p-1 self-start sm:self-auto">
           {(['chrono', 'trending', ...(user ? ['following' as const] : [])] as Sort[]).map((s) => (
             <button
               key={s}
+              type="button"
               onClick={() => handleSortChange(s)}
+              aria-pressed={sort === s}
               className={
                 sort === s
                   ? 'cursor-pointer rounded-md bg-boulio-primary px-3 py-1.5 text-xs font-bold font-lato text-boulio-base transition-colors'
@@ -106,11 +108,12 @@ export function PostFeed() {
             </button>
           ))}
         </div>
-      </div>
+      </header>
 
       {/* Bandeau nouveaux posts */}
       {newPostCount > 0 && (
         <button
+          type="button"
           onClick={() => {
             void queryClient.invalidateQueries({ queryKey: postKeys.feed(sort) })
             resetNewPosts()
@@ -118,7 +121,7 @@ export function PostFeed() {
           }}
           className="mb-3 flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-boulio-primary/20 py-2.5 text-sm font-semibold text-boulio-primary transition-colors hover:bg-boulio-primary/30"
         >
-          <ArrowUp size={16} />
+          <ArrowUp size={16} aria-hidden="true" />
           {newPostCount === 1
             ? '1 nouvelle publication'
             : `${newPostCount} nouvelles publications`}
@@ -126,13 +129,23 @@ export function PostFeed() {
       )}
 
       {/* Posts */}
-      <div className="space-y-4">
+      <ul
+        className="space-y-4"
+        aria-busy={isLoading}
+        aria-label="Fil des publications"
+      >
         {isLoading
           ? Array.from({ length: 3 }).map((_, i) => (
-              <PostCardSkeleton key={i} />
+              <li key={i}>
+                <PostCardSkeleton />
+              </li>
             ))
-          : posts.map((post) => <PostCard key={post.id} post={post} />)}
-      </div>
+          : posts.map((post) => (
+              <li key={post.id}>
+                <PostCard post={post} />
+              </li>
+            ))}
+      </ul>
 
       {/* État vide */}
       {isEmpty && (
@@ -153,9 +166,12 @@ export function PostFeed() {
       {/* Sentinel + spinner page suivante */}
       <div ref={sentinelRef} className="mt-4 flex justify-center py-4">
         {isFetchingNextPage && (
-          <Loader2 size={20} className="animate-spin text-boulio-muted" />
+          <span role="status">
+            <Loader2 size={20} className="animate-spin text-boulio-muted" aria-hidden="true" />
+            <span className="sr-only">Chargement des publications suivantes…</span>
+          </span>
         )}
       </div>
-    </div>
+    </section>
   )
 }
