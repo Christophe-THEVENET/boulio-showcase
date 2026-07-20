@@ -77,35 +77,47 @@ function CommentItem({ comment, depth = 0, postId, onReplySuccess }: CommentItem
     )
   }
 
+  const repliesId = `comment-${comment.id}-replies`
+
   return (
-    <div className="flex gap-2 mt-1">
-      <Link to="/membres/$pseudo" params={{ pseudo: comment.user.pseudo }} className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-boulio-surface text-boulio-muted">
+    <li className="flex gap-2 mt-1">
+      <Link
+        to="/membres/$pseudo"
+        params={{ pseudo: comment.user.pseudo }}
+        aria-label={`Profil de ${comment.user.displayName}`}
+        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-boulio-surface text-boulio-muted"
+      >
         {comment.user.avatar ? (
           <img
             src={comment.user.avatar}
-            alt={comment.user.pseudo}
+            alt=""
+            width={24}
+            height={24}
+            loading="lazy"
+            decoding="async"
             className="h-6 w-6 rounded-full object-cover"
           />
         ) : (
-          <User size={10} />
+          <User size={10} aria-hidden="true" />
         )}
       </Link>
       <div className="flex-1">
-        <div className="rounded-lg bg-boulio-card px-3 py-2">
+        <article className="rounded-lg bg-boulio-card px-3 py-2">
           <p className="text-xs font-lato leading-relaxed text-boulio-text/90">
-            <Link to="/membres/$pseudo" params={{ pseudo: comment.user.pseudo }} className="font-semibold mr-1 text-boulio-primary/70 hover:underline">
+            <Link to="/membres/$pseudo" params={{ pseudo: comment.user.pseudo }} rel="author" className="font-semibold mr-1 text-boulio-primary/70 hover:underline">
               {comment.user.displayName}
             </Link>
             {comment.content}
           </p>
-          <div className="mt-1.5 flex items-center gap-3">
-            <p className="text-[10px] font-lato text-boulio-muted">
+          <footer className="mt-1.5 flex items-center gap-3">
+            <time dateTime={comment.createdAt} className="text-[10px] font-lato text-boulio-muted">
               {timeAgo(comment.createdAt)}
-            </p>
+            </time>
             {depth === 0 && currentUser && (
               <button
                 type="button"
                 onClick={() => setShowReplyForm((v) => !v)}
+                aria-expanded={showReplyForm}
                 className="cursor-pointer text-[10px] font-lato font-bold text-boulio-muted transition-colors hover:text-boulio-primary"
               >
                 {showReplyForm ? 'Annuler' : 'Répondre'}
@@ -115,6 +127,8 @@ function CommentItem({ comment, depth = 0, postId, onReplySuccess }: CommentItem
               <button
                 type="button"
                 onClick={() => setShowReplies((v) => !v)}
+                aria-expanded={showReplies}
+                aria-controls={repliesId}
                 className="cursor-pointer text-[10px] font-lato font-bold text-boulio-primary/70 transition-colors hover:text-boulio-primary"
               >
                 {showReplies ? 'Masquer les réponses' : `${comment.replies.length} réponse${comment.replies.length > 1 ? 's' : ''}`}
@@ -123,8 +137,8 @@ function CommentItem({ comment, depth = 0, postId, onReplySuccess }: CommentItem
             {currentUser && !isCommentAuthor && (
               <ReportButton targetType="comment" targetId={comment.id} />
             )}
-          </div>
-        </div>
+          </footer>
+        </article>
 
         {/* Formulaire de réponse inline */}
         {depth === 0 && showReplyForm && (
@@ -136,29 +150,73 @@ function CommentItem({ comment, depth = 0, postId, onReplySuccess }: CommentItem
                 value={replyContent}
                 onChange={(e) => setReplyContent(e.target.value)}
                 placeholder={`Répondre à ${comment.user.displayName}…`}
+                aria-label={`Répondre à ${comment.user.displayName}`}
                 className="flex-1 bg-transparent text-xs font-lato text-boulio-text placeholder:text-boulio-muted/60 focus:outline-none"
               />
               <button
                 type="submit"
                 disabled={!replyContent.trim() || replyMutation.isPending}
+                aria-label="Envoyer la réponse"
                 className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md bg-boulio-primary/10 text-boulio-primary transition-colors hover:bg-boulio-primary/20 disabled:cursor-not-allowed disabled:opacity-30"
               >
-                <ArrowRight size={13} />
+                <ArrowRight size={13} aria-hidden="true" />
               </button>
             </div>
           </form>
         )}
 
         {comment.replies.length > 0 && showReplies && (
-          <div className="mt-2 space-y-1 border-l-2 border-boulio-primary/30 pl-3 ml-1">
+          <ul id={repliesId} className="mt-2 space-y-1 border-l-2 border-boulio-primary/30 pl-3 ml-1">
             {comment.replies.map((reply) => (
               <CommentItem key={reply.id} comment={reply} depth={1} postId={postId} onReplySuccess={onReplySuccess} />
             ))}
-          </div>
+          </ul>
         )}
       </div>
-    </div>
+    </li>
   )
+}
+
+/**
+ * Données structurées schema.org du post.
+ * Permet aux moteurs d'indexer auteur, date et compteurs d'interactions
+ * plutôt que de deviner à partir du rendu visuel.
+ */
+function buildPostJsonLd(post: Post): string {
+  const origin = typeof window !== 'undefined' ? window.location.origin : ''
+  const postUrl = `${origin}/posts/${post.id}`
+
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'SocialMediaPosting',
+    '@id': postUrl,
+    url: postUrl,
+    // headline limité à 110 caractères (recommandation Google)
+    headline: post.content.slice(0, 110),
+    articleBody: post.content,
+    datePublished: post.createdAt,
+    inLanguage: 'fr-FR',
+    author: {
+      '@type': 'Person',
+      name: post.user.displayName,
+      alternateName: post.user.pseudo,
+      url: `${origin}/membres/${post.user.pseudo}`,
+      ...(post.user.avatar ? { image: post.user.avatar } : {}),
+    },
+    ...(post.medias.some((m) => m.type === 'image')
+      ? { image: post.medias.filter((m) => m.type === 'image').map((m) => m.url) }
+      : {}),
+    ...(post.videoUrl ? { video: { '@type': 'VideoObject', url: post.videoUrl } } : {}),
+    commentCount: post.commentsCount,
+    interactionStatistic: [
+      { '@type': 'InteractionCounter', interactionType: 'https://schema.org/LikeAction', userInteractionCount: post.likesCount },
+      { '@type': 'InteractionCounter', interactionType: 'https://schema.org/CommentAction', userInteractionCount: post.commentsCount },
+      { '@type': 'InteractionCounter', interactionType: 'https://schema.org/ShareAction', userInteractionCount: post.repostsCount },
+    ],
+  }
+
+  // Échappe `<` pour empêcher toute sortie prématurée de la balise script
+  return JSON.stringify(jsonLd).replace(/</g, '\\u003c')
 }
 
 interface PostCardProps {
@@ -185,6 +243,7 @@ export const PostCard = memo(function PostCard({ post }: PostCardProps) {
 
   const currentUser = useAuthStore((s) => s.user)
   const isAuthor = currentUser?.id === post.user.id
+  const commentsPanelId = `post-${post.id}-comments`
 
   const followMutation = useFollowMutation(post.user.id, post.user.pseudo, currentUser?.id)
   const unfollowMutation = useUnfollowMutation(post.user.id, post.user.pseudo, currentUser?.id)
@@ -352,7 +411,7 @@ export const PostCard = memo(function PostCard({ post }: PostCardProps) {
 
   function handleLike() {
     if (!currentUser) {
-      window.location.href = '/auth/login'
+      navigate({ to: '/auth/login' })
       return
     }
     if (localLiked) {
@@ -378,7 +437,7 @@ export const PostCard = memo(function PostCard({ post }: PostCardProps) {
 
   function handleRepost() {
     if (!currentUser) {
-      window.location.href = '/auth/login'
+      navigate({ to: '/auth/login' })
       return
     }
     if (localReposted) {
@@ -419,11 +478,15 @@ export const PostCard = memo(function PostCard({ post }: PostCardProps) {
   }
 
   return (
-    <div className="rounded-xl bg-boulio-card">
+    <article className="rounded-xl bg-boulio-card" aria-labelledby={`post-${post.id}-author`}>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: buildPostJsonLd(post) }}
+      />
       {/* Badge repost */}
       {post.repostedBy && (
         <div className="flex items-center gap-1.5 px-4 pt-3 pb-0 text-[11px] font-lato text-boulio-muted">
-          <Repeat2 className="size-3.5 text-boulio-accent" />
+          <Repeat2 className="size-3.5 text-boulio-accent" aria-hidden="true" />
           <Link
             to="/membres/$pseudo"
             params={{ pseudo: post.repostedBy.pseudo }}
@@ -437,24 +500,39 @@ export const PostCard = memo(function PostCard({ post }: PostCardProps) {
       {/* Contenu principal */}
       <div className="p-4">
       {/* Header */}
-      <div className="flex items-center gap-3">
-        <Link to="/membres/$pseudo" params={{ pseudo: post.user.pseudo }} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-boulio-surface text-boulio-muted">
+      <header className="flex items-center gap-3">
+        <Link
+          to="/membres/$pseudo"
+          params={{ pseudo: post.user.pseudo }}
+          aria-label={`Profil de ${post.user.displayName}`}
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-boulio-surface text-boulio-muted"
+        >
           {post.user.avatar ? (
             <img
               src={post.user.avatar}
-              alt={post.user.pseudo}
+              alt=""
+              width={36}
+              height={36}
+              loading="lazy"
+              decoding="async"
               className="h-9 w-9 rounded-full object-cover"
             />
           ) : (
-            <User size={16} />
+            <User size={16} aria-hidden="true" />
           )}
         </Link>
         <div className="flex-1">
-          <Link to="/membres/$pseudo" params={{ pseudo: post.user.pseudo }} className="text-sm font-bold font-lato text-boulio-text hover:underline">
+          <Link
+            to="/membres/$pseudo"
+            params={{ pseudo: post.user.pseudo }}
+            id={`post-${post.id}-author`}
+            rel="author"
+            className="text-sm font-bold font-lato text-boulio-text hover:underline"
+          >
             {post.user.displayName}
           </Link>
           <p className="text-[11px] font-lato text-boulio-muted">
-            {timeAgo(post.createdAt)}
+            <time dateTime={post.createdAt}>{timeAgo(post.createdAt)}</time>
             {post.isEdited && (
               <span className="ml-1 opacity-60">(modifié)</span>
             )}
@@ -474,7 +552,8 @@ export const PostCard = memo(function PostCard({ post }: PostCardProps) {
             >
               {isFollowed ? 'Suivi' : 'Suivre'}
             </button>
-            <div className="pointer-events-none absolute bottom-full right-0 mb-2 whitespace-nowrap rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-lato text-gray-900 shadow-lg opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-hover:delay-[1000ms]">
+            {/* Infobulle purement visuelle : masquée aux lecteurs d'écran et aux crawlers */}
+            <div aria-hidden="true" className="pointer-events-none absolute bottom-full right-0 mb-2 whitespace-nowrap rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-lato text-gray-900 shadow-lg opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-hover:delay-[1000ms]">
               {isFollowed ? 'Ne plus suivre cet utilisateur' : 'Suivre pour voir ses prochains posts'}
               <div className="absolute right-3 top-full border-4 border-transparent border-t-white" />
             </div>
@@ -485,45 +564,55 @@ export const PostCard = memo(function PostCard({ post }: PostCardProps) {
           <div className="relative">
             <button
               ref={menuBtnRef}
+              type="button"
               onClick={() => { if (showMenu) { setShowMenu(false); setConfirmDelete(false) } else { openMenu() } }}
+              aria-label="Actions sur le post"
+              aria-haspopup="menu"
+              aria-expanded={showMenu}
               className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-boulio-muted transition-colors hover:bg-boulio-surface hover:text-boulio-text"
             >
-              <MoreHorizontal size={16} />
+              <MoreHorizontal size={16} aria-hidden="true" />
             </button>
 
             {showMenu && createPortal(
               <div ref={menuRef} className="fixed z-[9999] w-44 overflow-hidden rounded-xl border border-boulio-primary/10 bg-boulio-card shadow-lg" style={{ top: menuPos.top, left: menuPos.left }}>
                 {!confirmDelete ? (
-                  <>
+                  <div role="menu" aria-label="Actions sur le post">
                     <button
+                      type="button"
+                      role="menuitem"
                       onClick={() => { setEditMode(true); setShowMenu(false) }}
                       className="flex w-full cursor-pointer items-center gap-3 px-4 py-3 text-sm font-lato text-boulio-text transition-colors hover:bg-boulio-hover"
                     >
-                      <Pencil size={14} className="text-boulio-muted" />
+                      <Pencil size={14} className="text-boulio-muted" aria-hidden="true" />
                       Modifier
                     </button>
-                    <div className="mx-3 border-t border-boulio-primary/8" />
+                    <div role="separator" className="mx-3 border-t border-boulio-primary/8" />
                     <button
+                      type="button"
+                      role="menuitem"
                       onClick={() => setConfirmDelete(true)}
                       className="flex w-full cursor-pointer items-center gap-3 px-4 py-3 text-sm font-lato text-boulio-danger transition-colors hover:bg-boulio-danger/6"
                     >
-                      <Trash2 size={14} />
+                      <Trash2 size={14} aria-hidden="true" />
                       Supprimer
                     </button>
-                  </>
+                  </div>
                 ) : (
-                  <div className="p-3">
+                  <div className="p-3" role="group" aria-label="Confirmation de suppression">
                     <p className="mb-2 text-xs font-lato text-boulio-text">
                       Supprimer ce post ?
                     </p>
                     <div className="flex gap-2">
                       <button
+                        type="button"
                         onClick={() => setConfirmDelete(false)}
                         className="flex-1 cursor-pointer rounded-lg bg-boulio-surface px-3 py-1.5 text-xs font-lato text-boulio-muted transition-colors hover:text-boulio-text"
                       >
                         Annuler
                       </button>
                       <button
+                        type="button"
                         onClick={() => deleteMutation.mutate(post.id)}
                         disabled={deleteMutation.isPending}
                         className="flex-1 cursor-pointer rounded-lg bg-boulio-danger/10 px-3 py-1.5 text-xs font-bold font-lato text-boulio-danger transition-colors hover:bg-boulio-danger/20 disabled:cursor-not-allowed disabled:opacity-50"
@@ -538,7 +627,7 @@ export const PostCard = memo(function PostCard({ post }: PostCardProps) {
             )}
           </div>
         )}
-      </div>
+      </header>
 
       {/* Content */}
       {editMode ? (
@@ -549,100 +638,109 @@ export const PostCard = memo(function PostCard({ post }: PostCardProps) {
             onChange={(e) => setEditContent(e.target.value)}
             rows={3}
             maxLength={2000}
+            aria-label="Modifier le contenu du post"
             className="w-full resize-y rounded-xl bg-boulio-base px-3 py-2 text-sm font-lato text-boulio-text/90 placeholder:text-boulio-muted/60 focus:outline-none focus:ring-1 focus:ring-boulio-primary/40 min-h-[80px] max-h-[400px]"
           />
 
           {/* Médias existants */}
           {(existingImages.length > 0 || pendingImages.length > 0) && (
-            <div className="mt-2 flex flex-wrap gap-2">
+            <ul className="mt-2 flex flex-wrap gap-2" aria-label="Images du post">
               {existingImages.map((m) => (
-                <div key={m.id} className="relative h-16 w-16 overflow-hidden rounded-lg">
-                  <img src={m.url} alt="" className="h-full w-full object-cover" />
-                  <button onClick={() => removeExistingMedia(m)} className="absolute right-0.5 top-0.5 flex h-5 w-5 cursor-pointer items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80">
-                    <X size={10} />
+                <li key={m.id} className="relative h-16 w-16 overflow-hidden rounded-lg">
+                  <img src={m.url} alt="" width={64} height={64} loading="lazy" decoding="async" className="h-full w-full object-cover" />
+                  <button type="button" onClick={() => removeExistingMedia(m)} aria-label={`Retirer l'image ${m.originalName}`} className="absolute right-0.5 top-0.5 flex h-5 w-5 cursor-pointer items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80">
+                    <X size={10} aria-hidden="true" />
                   </button>
-                </div>
+                </li>
               ))}
               {pendingImages.map((p, i) => (
-                <div key={`new-${i}`} className="relative h-16 w-16 overflow-hidden rounded-lg border border-boulio-primary/30">
-                  <img src={p.preview!} alt="" className="h-full w-full object-cover" />
-                  <button onClick={() => removePendingFile(pendingFiles.indexOf(p))} className="absolute right-0.5 top-0.5 flex h-5 w-5 cursor-pointer items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80">
-                    <X size={10} />
+                <li key={`new-${i}`} className="relative h-16 w-16 overflow-hidden rounded-lg border border-boulio-primary/30">
+                  <img src={p.preview!} alt="" width={64} height={64} decoding="async" className="h-full w-full object-cover" />
+                  <button type="button" onClick={() => removePendingFile(pendingFiles.indexOf(p))} aria-label={`Retirer l'image ${p.file.name}`} className="absolute right-0.5 top-0.5 flex h-5 w-5 cursor-pointer items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80">
+                    <X size={10} aria-hidden="true" />
                   </button>
-                </div>
+                </li>
               ))}
-            </div>
+            </ul>
           )}
 
-          {existingDocs.map((doc) => (
-            <div key={doc.id} className="mt-2 flex items-center justify-between rounded-lg bg-boulio-surface px-3 py-2 text-xs font-lato text-boulio-text">
-              <span className="truncate">{doc.originalName}</span>
-              <button onClick={() => removeExistingMedia(doc)} className="ml-2 shrink-0 cursor-pointer text-boulio-muted hover:text-boulio-danger"><X size={12} /></button>
-            </div>
-          ))}
-          {pendingDocs.map((p, i) => (
-            <div key={`newdoc-${i}`} className="mt-2 flex items-center justify-between rounded-lg border border-boulio-primary/30 bg-boulio-surface px-3 py-2 text-xs font-lato text-boulio-text">
-              <span className="truncate">{p.file.name}</span>
-              <button onClick={() => removePendingFile(pendingFiles.indexOf(p))} className="ml-2 shrink-0 cursor-pointer text-boulio-muted hover:text-boulio-danger"><X size={12} /></button>
-            </div>
-          ))}
+          {(existingDocs.length > 0 || pendingDocs.length > 0) && (
+            <ul aria-label="Documents du post">
+              {existingDocs.map((doc) => (
+                <li key={doc.id} className="mt-2 flex items-center justify-between rounded-lg bg-boulio-surface px-3 py-2 text-xs font-lato text-boulio-text">
+                  <span className="truncate">{doc.originalName}</span>
+                  <button type="button" onClick={() => removeExistingMedia(doc)} aria-label={`Retirer le document ${doc.originalName}`} className="ml-2 shrink-0 cursor-pointer text-boulio-muted hover:text-boulio-danger"><X size={12} aria-hidden="true" /></button>
+                </li>
+              ))}
+              {pendingDocs.map((p, i) => (
+                <li key={`newdoc-${i}`} className="mt-2 flex items-center justify-between rounded-lg border border-boulio-primary/30 bg-boulio-surface px-3 py-2 text-xs font-lato text-boulio-text">
+                  <span className="truncate">{p.file.name}</span>
+                  <button type="button" onClick={() => removePendingFile(pendingFiles.indexOf(p))} aria-label={`Retirer le document ${p.file.name}`} className="ml-2 shrink-0 cursor-pointer text-boulio-muted hover:text-boulio-danger"><X size={12} aria-hidden="true" /></button>
+                </li>
+              ))}
+            </ul>
+          )}
 
           {/* Champ vidéo en mode édition */}
           {showEditVideoInput && (
             <div className="mt-2 space-y-1">
               <div className="flex items-center gap-2">
                 <input
-                  type="text"
+                  type="url"
                   value={editVideoUrl}
                   onChange={(e) => setEditVideoUrl(e.target.value)}
                   placeholder="YouTube ou Dailymotion"
+                  aria-label="URL de la vidéo (YouTube ou Dailymotion)"
+                  aria-invalid={!!editVideoError}
+                  aria-describedby={editVideoError ? `post-${post.id}-video-error` : undefined}
                   className="flex-1 rounded-lg bg-boulio-base px-3 py-1.5 text-xs font-lato text-boulio-text placeholder:text-boulio-muted/50 focus:outline-none focus:ring-1 focus:ring-boulio-primary/40"
                 />
                 <button
                   type="button"
                   onClick={() => { setEditVideoUrl(''); setShowEditVideoInput(false) }}
+                  aria-label="Retirer la vidéo"
                   className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-lg text-boulio-muted transition-colors hover:text-boulio-danger"
                 >
-                  <X size={12} />
+                  <X size={12} aria-hidden="true" />
                 </button>
               </div>
               {editVideoError && (
-                <p className="text-[10px] font-lato text-boulio-danger">{editVideoError}</p>
+                <p id={`post-${post.id}-video-error`} role="alert" className="text-[10px] font-lato text-boulio-danger">{editVideoError}</p>
               )}
               {editVideoUrl && !editVideoError && <VideoEmbed url={editVideoUrl} />}
             </div>
           )}
 
-          {mediaError && <p className="mt-1 text-[11px] font-lato text-boulio-danger">{mediaError}</p>}
+          {mediaError && <p role="alert" className="mt-1 text-[11px] font-lato text-boulio-danger">{mediaError}</p>}
 
           <div className="mt-2 flex items-center justify-between">
             {/* Boutons ajout médias */}
             <div className="flex items-center gap-1">
               <input ref={editImageRef} type="file" accept="image/jpeg,image/png,image/webp" multiple className="hidden" onChange={(e) => e.target.files && handleEditAddImages(e.target.files)} />
               <div className="group relative z-10">
-                <button type="button" disabled={totalImages >= 5} onClick={() => editImageRef.current?.click()} className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-boulio-muted transition-colors hover:bg-boulio-surface hover:text-boulio-primary disabled:cursor-not-allowed disabled:opacity-30">
-                  <ImagePlus size={14} />
+                <button type="button" disabled={totalImages >= 5} onClick={() => editImageRef.current?.click()} aria-label={`Ajouter des photos (${totalImages} sur 5)`} className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-boulio-muted transition-colors hover:bg-boulio-surface hover:text-boulio-primary disabled:cursor-not-allowed disabled:opacity-30">
+                  <ImagePlus size={14} aria-hidden="true" />
                 </button>
-                <div className="pointer-events-none absolute bottom-full left-1/2 mb-2 -translate-x-1/2 whitespace-nowrap rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-lato text-gray-900 shadow-lg opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-hover:delay-[1000ms]">
+                <div aria-hidden="true" className="pointer-events-none absolute bottom-full left-1/2 mb-2 -translate-x-1/2 whitespace-nowrap rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-lato text-gray-900 shadow-lg opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-hover:delay-[1000ms]">
                   Photos ({totalImages}/5)
                   <div className="absolute left-1/2 top-full -translate-x-1/2 border-4 border-transparent border-t-white" />
                 </div>
               </div>
               <input ref={editDocRef} type="file" accept=".pdf,.doc,.docx,.xls,.xlsx" className="hidden" onChange={(e) => e.target.files?.[0] && handleEditAddDoc(e.target.files[0])} />
               <div className="group relative z-10">
-                <button type="button" disabled={totalDocs >= MAX_DOCS} onClick={() => editDocRef.current?.click()} className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-boulio-muted transition-colors hover:bg-boulio-surface hover:text-boulio-primary disabled:cursor-not-allowed disabled:opacity-30">
-                  <FileUp size={14} />
+                <button type="button" disabled={totalDocs >= MAX_DOCS} onClick={() => editDocRef.current?.click()} aria-label={`Ajouter un document (${totalDocs} sur ${MAX_DOCS})`} className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-boulio-muted transition-colors hover:bg-boulio-surface hover:text-boulio-primary disabled:cursor-not-allowed disabled:opacity-30">
+                  <FileUp size={14} aria-hidden="true" />
                 </button>
-                <div className="pointer-events-none absolute bottom-full left-1/2 mb-2 -translate-x-1/2 whitespace-nowrap rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-lato text-gray-900 shadow-lg opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-hover:delay-[1000ms]">
+                <div aria-hidden="true" className="pointer-events-none absolute bottom-full left-1/2 mb-2 -translate-x-1/2 whitespace-nowrap rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-lato text-gray-900 shadow-lg opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-hover:delay-[1000ms]">
                   Documents ({totalDocs}/{MAX_DOCS})
                   <div className="absolute left-1/2 top-full -translate-x-1/2 border-4 border-transparent border-t-white" />
                 </div>
               </div>
               <div className="group relative z-10">
-                <button type="button" disabled={showEditVideoInput} onClick={() => setShowEditVideoInput(true)} className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-boulio-muted transition-colors hover:bg-boulio-surface hover:text-boulio-primary disabled:cursor-not-allowed disabled:opacity-30">
-                  <Video size={14} />
+                <button type="button" disabled={showEditVideoInput} onClick={() => setShowEditVideoInput(true)} aria-label="Ajouter une vidéo (1 maximum)" className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-boulio-muted transition-colors hover:bg-boulio-surface hover:text-boulio-primary disabled:cursor-not-allowed disabled:opacity-30">
+                  <Video size={14} aria-hidden="true" />
                 </button>
-                <div className="pointer-events-none absolute bottom-full left-1/2 mb-2 -translate-x-1/2 whitespace-nowrap rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-lato text-gray-900 shadow-lg opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-hover:delay-[1000ms]">
+                <div aria-hidden="true" className="pointer-events-none absolute bottom-full left-1/2 mb-2 -translate-x-1/2 whitespace-nowrap rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-lato text-gray-900 shadow-lg opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-hover:delay-[1000ms]">
                   Vidéo (1 max)
                   <div className="absolute left-1/2 top-full -translate-x-1/2 border-4 border-transparent border-t-white" />
                 </div>
@@ -650,10 +748,11 @@ export const PostCard = memo(function PostCard({ post }: PostCardProps) {
             </div>
 
             <div className="flex gap-2">
-              <button onClick={cancelEdit} className="cursor-pointer rounded-lg bg-boulio-surface px-3 py-1.5 text-xs font-lato text-boulio-muted transition-colors hover:text-boulio-text">
+              <button type="button" onClick={cancelEdit} className="cursor-pointer rounded-lg bg-boulio-surface px-3 py-1.5 text-xs font-lato text-boulio-muted transition-colors hover:text-boulio-text">
                 Annuler
               </button>
               <button
+                type="button"
                 disabled={!editContent.trim() || isSaving}
                 onClick={handleSave}
                 className="cursor-pointer rounded-lg bg-boulio-primary/10 px-3 py-1.5 text-xs font-bold font-lato text-boulio-primary transition-colors hover:bg-boulio-primary/20 disabled:cursor-not-allowed disabled:opacity-40"
@@ -683,17 +782,20 @@ export const PostCard = memo(function PostCard({ post }: PostCardProps) {
       {!editMode && post.videoUrl && <VideoEmbed url={post.videoUrl} />}
 
       {/* Actions */}
-      <div className="mt-4 flex items-center gap-5">
+      <footer className="mt-4 flex items-center gap-5">
         {/* Like */}
         <div className="group relative z-10">
           <button
+            type="button"
             onClick={handleLike}
+            aria-pressed={localLiked}
+            aria-label={`J'aime — ${localLikes}`}
             className="flex cursor-pointer items-center gap-1.5 text-sm font-lato text-boulio-muted transition-colors hover:text-boulio-danger"
           >
-            <Heart size={16} fill={localLiked ? 'currentColor' : 'none'} className={localLiked ? 'text-boulio-danger' : ''} />
+            <Heart size={16} fill={localLiked ? 'currentColor' : 'none'} className={localLiked ? 'text-boulio-danger' : ''} aria-hidden="true" />
             <span>{localLikes}</span>
           </button>
-          <div className="pointer-events-none absolute bottom-full left-1/2 mb-2 -translate-x-1/2 whitespace-nowrap rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-lato text-gray-900 shadow-lg opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-hover:delay-[1000ms]">
+          <div aria-hidden="true" className="pointer-events-none absolute bottom-full left-1/2 mb-2 -translate-x-1/2 whitespace-nowrap rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-lato text-gray-900 shadow-lg opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-hover:delay-[1000ms]">
             {localLiked ? 'Retirer le like' : 'Liker'}
             <div className="absolute left-1/2 top-full -translate-x-1/2 border-4 border-transparent border-t-white" />
           </div>
@@ -702,13 +804,17 @@ export const PostCard = memo(function PostCard({ post }: PostCardProps) {
         {/* Commentaires */}
         <div className="group relative z-10">
           <button
+            type="button"
             onClick={handleToggleComments}
+            aria-expanded={showComments}
+            aria-controls={commentsPanelId}
+            aria-label={`Commentaires — ${localCommentsCount}`}
             className={`flex cursor-pointer items-center gap-1.5 text-sm font-lato transition-colors hover:text-boulio-primary ${showComments ? 'text-boulio-primary' : 'text-boulio-muted'}`}
           >
-            <MessageCircle size={16} fill={showComments ? 'currentColor' : 'none'} />
+            <MessageCircle size={16} fill={showComments ? 'currentColor' : 'none'} aria-hidden="true" />
             <span>{localCommentsCount}</span>
           </button>
-          <div className="pointer-events-none absolute bottom-full left-1/2 mb-2 -translate-x-1/2 whitespace-nowrap rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-lato text-gray-900 shadow-lg opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-hover:delay-[1000ms]">
+          <div aria-hidden="true" className="pointer-events-none absolute bottom-full left-1/2 mb-2 -translate-x-1/2 whitespace-nowrap rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-lato text-gray-900 shadow-lg opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-hover:delay-[1000ms]">
             {showComments ? 'Masquer les commentaires' : 'Commentaires'}
             <div className="absolute left-1/2 top-full -translate-x-1/2 border-4 border-transparent border-t-white" />
           </div>
@@ -717,13 +823,16 @@ export const PostCard = memo(function PostCard({ post }: PostCardProps) {
         {/* Repost */}
         <div className="group relative z-10">
           <button
+            type="button"
             onClick={handleRepost}
+            aria-pressed={localReposted}
+            aria-label={`Repartager — ${localReposts}`}
             className="flex cursor-pointer items-center gap-1.5 text-sm font-lato text-boulio-muted transition-colors hover:text-boulio-success"
           >
-            <Repeat2 size={16} className={localReposted ? 'text-boulio-success' : ''} />
+            <Repeat2 size={16} className={localReposted ? 'text-boulio-success' : ''} aria-hidden="true" />
             <span>{localReposts}</span>
           </button>
-          <div className="pointer-events-none absolute bottom-full left-1/2 mb-2 -translate-x-1/2 whitespace-nowrap rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-lato text-gray-900 shadow-lg opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-hover:delay-[1000ms]">
+          <div aria-hidden="true" className="pointer-events-none absolute bottom-full left-1/2 mb-2 -translate-x-1/2 whitespace-nowrap rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-lato text-gray-900 shadow-lg opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-hover:delay-[1000ms]">
             {localReposted ? 'Annuler le repartage' : 'Repartager'}
             <div className="absolute left-1/2 top-full -translate-x-1/2 border-4 border-transparent border-t-white" />
           </div>
@@ -735,13 +844,14 @@ export const PostCard = memo(function PostCard({ post }: PostCardProps) {
             <ReportButton targetType="post" targetId={post.id} />
           </div>
         )}
-      </div>
+      </footer>
       </div>{/* fin wrapper p-4 */}
 
       {/* Volet commentaires — se déplie avec transition */}
       <div className={`grid transition-[grid-template-rows] duration-300 ease-in-out ${showComments ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`}>
-        <div className="overflow-hidden">
-        <div className="border-t border-boulio-primary/10 px-4 pt-3 pb-1">
+        {/* `inert` retire le volet replié du parcours clavier et de l'arbre d'accessibilité */}
+        <div className="overflow-hidden" inert={!showComments}>
+        <section id={commentsPanelId} aria-label="Commentaires du post" className="border-t border-boulio-primary/10 px-4 pt-3 pb-1">
           {/* Formulaire */}
           {currentUser ? (
             <form onSubmit={handleComment} className="mb-3">
@@ -752,32 +862,34 @@ export const PostCard = memo(function PostCard({ post }: PostCardProps) {
                   value={comment}
                   onChange={(e) => setComment(e.target.value)}
                   placeholder="Écrivez un commentaire…"
+                  aria-label="Écrivez un commentaire"
                   className="flex-1 bg-transparent text-xs font-lato text-boulio-text placeholder:text-boulio-muted/60 focus:outline-none"
                 />
                 <button
                   type="submit"
                   disabled={!comment.trim() || commentMutation.isPending}
+                  aria-label="Publier le commentaire"
                   className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md bg-boulio-primary/10 text-boulio-primary transition-colors hover:bg-boulio-primary/20 disabled:cursor-not-allowed disabled:opacity-30"
                 >
-                  <ArrowRight size={13} />
+                  <ArrowRight size={13} aria-hidden="true" />
                 </button>
               </div>
             </form>
           ) : (
             <div className="mb-3 rounded-lg bg-boulio-surface px-4 py-3 text-center">
               <p className="text-xs font-lato text-boulio-muted">
-                <a href="/auth/login" className="font-semibold text-boulio-primary hover:underline">Connectez-vous</a>{' '}
+                <Link to="/auth/login" className="font-semibold text-boulio-primary hover:underline">Connectez-vous</Link>{' '}
                 pour laisser un commentaire.
               </p>
             </div>
           )}
 
           {/* Liste des commentaires */}
-          <div className="rounded-lg bg-boulio-surface/40 p-2 max-h-[480px] overflow-y-auto space-y-3">
+          <div className="rounded-lg bg-boulio-surface/40 p-2 max-h-[480px] overflow-y-auto">
             {commentsLoading ? (
-              <div className="space-y-3">
+              <div className="space-y-3" role="status" aria-label="Chargement des commentaires">
                 {Array.from({ length: 2 }).map((_, i) => (
-                  <div key={i} className="flex animate-pulse gap-2.5">
+                  <div key={i} aria-hidden="true" className="flex animate-pulse gap-2.5">
                     <div className="h-7 w-7 shrink-0 rounded-full bg-boulio-surface" />
                     <div className="flex-1 space-y-1.5 rounded-lg bg-boulio-surface p-2.5">
                       <div className="h-2.5 w-20 rounded bg-boulio-base" />
@@ -787,14 +899,16 @@ export const PostCard = memo(function PostCard({ post }: PostCardProps) {
                 ))}
               </div>
             ) : comments && comments.length > 0 ? (
-              comments.map((c) => (
-                <CommentItem
-                  key={c.id}
-                  comment={c}
-                  postId={post.id}
-                  onReplySuccess={() => setLocalCommentsCount((n) => n + 1)}
-                />
-              ))
+              <ol className="space-y-3">
+                {comments.map((c) => (
+                  <CommentItem
+                    key={c.id}
+                    comment={c}
+                    postId={post.id}
+                    onReplySuccess={() => setLocalCommentsCount((n) => n + 1)}
+                  />
+                ))}
+              </ol>
             ) : (
               <p className="py-4 text-center text-xs font-lato text-boulio-muted">
                 Aucun commentaire pour l'instant.
@@ -804,15 +918,18 @@ export const PostCard = memo(function PostCard({ post }: PostCardProps) {
 
           {/* Bouton replier en bas */}
           <button
+            type="button"
             onClick={handleToggleComments}
+            aria-expanded={showComments}
+            aria-controls={commentsPanelId}
             className="mt-3 flex w-full cursor-pointer items-center justify-center gap-1.5 border-t border-boulio-primary/8 py-2.5 text-[11px] font-lato text-boulio-muted transition-colors hover:text-boulio-primary"
           >
-            <ChevronUp size={13} />
+            <ChevronUp size={13} aria-hidden="true" />
             Replier
           </button>
-        </div>
+        </section>
         </div>
       </div>
-    </div>
+    </article>
   )
 })

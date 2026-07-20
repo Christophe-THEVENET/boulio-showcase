@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import { X, ImagePlus, FileUp, Trash2, Video } from 'lucide-react'
 import imageCompression from 'browser-image-compression'
 import { useCreatePostMutation, useUploadMediaMutation } from '@/api/posts'
@@ -49,6 +49,16 @@ export function CreatePostModal({ open, onClose }: CreatePostModalProps) {
 
   const createMutation = useCreatePostMutation(userId)
   const uploadMutation = useUploadMediaMutation()
+
+  // Fermeture au clavier — attendu de toute boîte de dialogue modale
+  useEffect(() => {
+    if (!open) return
+    function handleEscape(e: KeyboardEvent) {
+      if (e.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', handleEscape)
+    return () => document.removeEventListener('keydown', handleEscape)
+  }, [open, onClose])
 
   if (!open) return null
 
@@ -164,22 +174,26 @@ export function CreatePostModal({ open, onClose }: CreatePostModalProps) {
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="create-post-title"
         className="w-full max-w-lg rounded-2xl bg-boulio-card p-6 shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="font-comfortaa text-lg font-bold text-boulio-text">
+        <header className="mb-4 flex items-center justify-between">
+          <h2 id="create-post-title" className="font-comfortaa text-lg font-bold text-boulio-text">
             Nouveau post
           </h2>
           <button
             type="button"
             onClick={onClose}
+            aria-label="Fermer la fenêtre"
             className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-boulio-muted transition-colors hover:bg-boulio-surface hover:text-boulio-text"
           >
-            <X size={18} />
+            <X size={18} aria-hidden="true" />
           </button>
-        </div>
+        </header>
 
         {/* Textarea */}
         <textarea
@@ -188,71 +202,84 @@ export function CreatePostModal({ open, onClose }: CreatePostModalProps) {
           onChange={(e) => setContent(e.target.value)}
           onKeyDown={handleKeyDown}
           placeholder="Partagez quelque chose avec la communauté..."
+          aria-label="Contenu du post"
           rows={4}
           className="w-full resize-y rounded-xl bg-boulio-base px-4 py-3 text-sm font-lato leading-relaxed text-boulio-text placeholder:text-boulio-muted/60 focus:outline-none focus:ring-1 focus:ring-boulio-primary/40 min-h-[100px] max-h-[300px]"
         />
 
         {/* Prévisualisations images */}
         {images.length > 0 && (
-          <div className="mt-3 grid grid-cols-5 gap-2">
+          <ul className="mt-3 grid grid-cols-5 gap-2" aria-label="Images à publier">
             {images.map((p, i) => (
-              <div key={i} className="relative aspect-square overflow-hidden rounded-lg">
-                <img src={p.preview!} alt="" className="h-full w-full object-cover" />
+              <li key={i} className="relative aspect-square overflow-hidden rounded-lg">
+                <img src={p.preview!} alt="" decoding="async" className="h-full w-full object-cover" />
                 <button
+                  type="button"
                   onClick={() => removeFile(previews.indexOf(p))}
+                  aria-label={`Retirer l'image ${p.file.name}`}
                   className="absolute right-1 top-1 flex h-5 w-5 cursor-pointer items-center justify-center rounded-full bg-black/60 text-white transition-colors hover:bg-black/80"
                 >
-                  <X size={10} />
+                  <X size={10} aria-hidden="true" />
                 </button>
-              </div>
+              </li>
             ))}
-          </div>
+          </ul>
         )}
 
         {/* Prévisualisation document */}
-        {docs.map((p, i) => (
-          <div
-            key={i}
-            className="mt-3 flex items-center gap-3 rounded-xl border border-boulio-primary/10 bg-boulio-surface px-4 py-3"
-          >
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-lato font-medium text-boulio-text">
-                {p.file.name}
-              </p>
-              <p className="text-[11px] font-lato text-boulio-muted">
-                {formatSize(p.file.size)}
-              </p>
-            </div>
-            <button
-              onClick={() => removeFile(previews.indexOf(p))}
-              className="shrink-0 cursor-pointer text-boulio-muted transition-colors hover:text-boulio-danger"
-            >
-              <Trash2 size={14} />
-            </button>
-          </div>
-        ))}
+        {docs.length > 0 && (
+          <ul aria-label="Documents à publier">
+            {docs.map((p, i) => (
+              <li
+                key={i}
+                className="mt-3 flex items-center gap-3 rounded-xl border border-boulio-primary/10 bg-boulio-surface px-4 py-3"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-lato font-medium text-boulio-text">
+                    {p.file.name}
+                  </p>
+                  <p className="text-[11px] font-lato text-boulio-muted">
+                    {formatSize(p.file.size)}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => removeFile(previews.indexOf(p))}
+                  aria-label={`Retirer le document ${p.file.name}`}
+                  className="shrink-0 cursor-pointer text-boulio-muted transition-colors hover:text-boulio-danger"
+                >
+                  <Trash2 size={14} aria-hidden="true" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
 
         {/* Champ vidéo */}
         {showVideoInput && (
           <div className="mt-3 space-y-2">
             <div className="flex items-center gap-2">
               <input
-                type="text"
+                type="url"
                 value={videoUrl}
                 onChange={(e) => setVideoUrl(e.target.value)}
                 placeholder="YouTube ou Dailymotion"
+                aria-label="URL de la vidéo (YouTube ou Dailymotion)"
+                aria-invalid={!!videoError}
+                aria-describedby={videoError ? 'create-post-video-error' : undefined}
                 className="flex-1 rounded-lg bg-boulio-base px-3 py-2 text-sm font-lato text-boulio-text placeholder:text-boulio-muted/50 focus:outline-none focus:ring-1 focus:ring-boulio-primary/40"
               />
               <button
                 type="button"
                 onClick={() => { setVideoUrl(''); setShowVideoInput(false) }}
+                aria-label="Retirer la vidéo"
                 className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-boulio-muted transition-colors hover:text-boulio-danger"
               >
-                <X size={14} />
+                <X size={14} aria-hidden="true" />
               </button>
             </div>
             {videoError && (
-              <p className="text-[11px] font-lato text-boulio-danger">{videoError}</p>
+              <p id="create-post-video-error" role="alert" className="text-[11px] font-lato text-boulio-danger">{videoError}</p>
             )}
             {videoUrl && !videoError && <VideoEmbed url={videoUrl} />}
           </div>
@@ -260,11 +287,11 @@ export function CreatePostModal({ open, onClose }: CreatePostModalProps) {
 
         {/* Erreur fichier */}
         {fileError && (
-          <p className="mt-2 text-xs font-lato text-boulio-danger">{fileError}</p>
+          <p role="alert" className="mt-2 text-xs font-lato text-boulio-danger">{fileError}</p>
         )}
 
         {/* Footer */}
-        <div className="mt-4 flex items-center justify-between">
+        <footer className="mt-4 flex items-center justify-between">
           {/* Actions fichiers */}
           <div className="flex items-center gap-1">
             <input
@@ -280,11 +307,12 @@ export function CreatePostModal({ open, onClose }: CreatePostModalProps) {
                 type="button"
                 disabled={images.length >= MAX_IMAGES}
                 onClick={() => imageInputRef.current?.click()}
+                aria-label={`Ajouter des photos (${images.length} sur ${MAX_IMAGES})`}
                 className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-boulio-muted transition-colors hover:bg-boulio-surface hover:text-boulio-primary disabled:cursor-not-allowed disabled:opacity-30"
               >
-                <ImagePlus size={16} />
+                <ImagePlus size={16} aria-hidden="true" />
               </button>
-              <div className="pointer-events-none absolute bottom-full left-1/2 mb-2 -translate-x-1/2 whitespace-nowrap rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-lato text-gray-900 shadow-lg opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-hover:delay-[1000ms]">
+              <div aria-hidden="true" className="pointer-events-none absolute bottom-full left-1/2 mb-2 -translate-x-1/2 whitespace-nowrap rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-lato text-gray-900 shadow-lg opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-hover:delay-[1000ms]">
                 Photos ({images.length}/{MAX_IMAGES})
                 <div className="absolute left-1/2 top-full -translate-x-1/2 border-4 border-transparent border-t-white" />
               </div>
@@ -302,11 +330,12 @@ export function CreatePostModal({ open, onClose }: CreatePostModalProps) {
                 type="button"
                 disabled={docs.length >= MAX_DOCS}
                 onClick={() => docInputRef.current?.click()}
+                aria-label={`Ajouter un document (${docs.length} sur ${MAX_DOCS})`}
                 className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-boulio-muted transition-colors hover:bg-boulio-surface hover:text-boulio-primary disabled:cursor-not-allowed disabled:opacity-30"
               >
-                <FileUp size={16} />
+                <FileUp size={16} aria-hidden="true" />
               </button>
-              <div className="pointer-events-none absolute bottom-full left-1/2 mb-2 -translate-x-1/2 whitespace-nowrap rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-lato text-gray-900 shadow-lg opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-hover:delay-[1000ms]">
+              <div aria-hidden="true" className="pointer-events-none absolute bottom-full left-1/2 mb-2 -translate-x-1/2 whitespace-nowrap rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-lato text-gray-900 shadow-lg opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-hover:delay-[1000ms]">
                 Documents ({docs.length}/{MAX_DOCS})
                 <div className="absolute left-1/2 top-full -translate-x-1/2 border-4 border-transparent border-t-white" />
               </div>
@@ -317,20 +346,22 @@ export function CreatePostModal({ open, onClose }: CreatePostModalProps) {
                 type="button"
                 disabled={showVideoInput}
                 onClick={() => setShowVideoInput(true)}
+                aria-label="Ajouter une vidéo (1 maximum)"
                 className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-boulio-muted transition-colors hover:bg-boulio-surface hover:text-boulio-primary disabled:cursor-not-allowed disabled:opacity-30"
               >
-                <Video size={16} />
+                <Video size={16} aria-hidden="true" />
               </button>
-              <div className="pointer-events-none absolute bottom-full left-1/2 mb-2 -translate-x-1/2 whitespace-nowrap rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-lato text-gray-900 shadow-lg opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-hover:delay-[1000ms]">
+              <div aria-hidden="true" className="pointer-events-none absolute bottom-full left-1/2 mb-2 -translate-x-1/2 whitespace-nowrap rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-lato text-gray-900 shadow-lg opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-hover:delay-[1000ms]">
                 Vidéo (1 max)
                 <div className="absolute left-1/2 top-full -translate-x-1/2 border-4 border-transparent border-t-white" />
               </div>
             </div>
 
-            <span className="ml-1 text-[11px] font-lato text-boulio-muted">
+            <span className="ml-1 text-[11px] font-lato text-boulio-muted" aria-live="polite">
               {remaining < 200 && (
                 <span className={isOverLimit ? 'text-boulio-danger' : ''}>
                   {remaining}
+                  <span className="sr-only"> caractères restants</span>
                 </span>
               )}
             </span>
@@ -349,10 +380,10 @@ export function CreatePostModal({ open, onClose }: CreatePostModalProps) {
               {isSubmitting ? 'Publication...' : 'Publier'}
             </Button>
           </div>
-        </div>
+        </footer>
 
         {(createMutation.isError || uploadMutation.isError) && (
-          <p className="mt-2 text-xs font-lato text-boulio-danger">
+          <p role="alert" className="mt-2 text-xs font-lato text-boulio-danger">
             Une erreur est survenue. Réessaie.
           </p>
         )}
