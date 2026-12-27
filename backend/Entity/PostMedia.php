@@ -14,7 +14,7 @@ class PostMedia
     public const TYPE_IMAGE    = 'image';
     public const TYPE_DOCUMENT = 'document';
 
-    /** MIME types autorisés par catégorie */
+    /** Types MIME autorisés, par catégorie */
     public const ALLOWED_IMAGE_MIMES = [
         'image/jpeg',
         'image/png',
@@ -29,10 +29,10 @@ class PostMedia
         'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     ];
 
-    public const MAX_IMAGE_SIZE    = 5 * 1024 * 1024;  // 5 MB
-    public const MAX_DOCUMENT_SIZE = 10 * 1024 * 1024; // 10 MB
+    public const MAX_IMAGE_SIZE    = 5 * 1024 * 1024;  // 5 Mo
+    public const MAX_DOCUMENT_SIZE = 10 * 1024 * 1024; // 10 Mo
     public const MAX_IMAGES_PER_POST    = 5;
-    public const MAX_DOCUMENTS_PER_POST = 3;
+    public const MAX_DOCUMENTS_PER_POST = 4;
 
     #[ORM\Id]
     #[ORM\GeneratedValue]
@@ -56,6 +56,13 @@ class PostMedia
 
     #[ORM\Column(type: 'integer')]
     private int $position;
+
+    /** Dimensions d'une image, en pixels : la page garde sa place avant qu'elle arrive. Null pour un document. */
+    #[ORM\Column(type: 'integer', nullable: true)]
+    private ?int $width = null;
+
+    #[ORM\Column(type: 'integer', nullable: true)]
+    private ?int $height = null;
 
     #[ORM\ManyToOne(targetEntity: Post::class, inversedBy: 'medias')]
     #[ORM\JoinColumn(name: 'post_id', referencedColumnName: 'id', nullable: false, onDelete: 'CASCADE')]
@@ -122,6 +129,24 @@ class PostMedia
     public function setSize(int $size): static
     {
         $this->size = $size;
+
+        return $this;
+    }
+
+    public function getWidth(): ?int
+    {
+        return $this->width;
+    }
+
+    public function getHeight(): ?int
+    {
+        return $this->height;
+    }
+
+    public function setDimensions(int $width, int $height): static
+    {
+        $this->width = $width;
+        $this->height = $height;
 
         return $this;
     }

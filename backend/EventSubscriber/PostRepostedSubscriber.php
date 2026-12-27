@@ -13,7 +13,8 @@ class PostRepostedSubscriber implements EventSubscriberInterface
 {
     public function __construct(
         private readonly NotificationService $notificationService,
-    ) {}
+    ) {
+    }
 
     public static function getSubscribedEvents(): array
     {
@@ -28,7 +29,7 @@ class PostRepostedSubscriber implements EventSubscriberInterface
         $reposter = $event->reposter;
         $recipient = $originalPost->getUser();
 
-        // Do not notify the user for their own action
+        // Personne n'est notifié de sa propre action
         if ($recipient->getId() === $reposter->getId()) {
             return;
         }
@@ -41,7 +42,7 @@ class PostRepostedSubscriber implements EventSubscriberInterface
                 'actorPseudo' => $reposter->getPseudo(),
                 'actorAvatar' => $reposter->getAvatarUrl(),
                 'postId' => $originalPost->getId(),
-                'postExcerpt' => mb_substr($originalPost->getContent() ?? '', 0, 100),
+                'postExcerpt' => mb_substr($originalPost->getContent(), 0, 100),
             ],
         );
     }

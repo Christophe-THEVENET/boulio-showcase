@@ -19,15 +19,17 @@ class CommentRepository extends ServiceEntityRepository
     }
 
     /**
-     * Returns top-level comments for a post (no parent), with their replies eager loaded.
+     * Les commentaires d'un post, avec leurs réponses et tous leurs auteurs, en une seule requête.
      *
      * @return Comment[]
      */
     public function findByPostWithReplies(int $postId): array
     {
         return $this->createQueryBuilder('c')
-            ->leftJoin('c.replies', 'r')
-            ->addSelect('r')
+            ->addSelect('author', 'reply', 'replyAuthor')
+            ->join('c.user', 'author')
+            ->leftJoin('c.replies', 'reply')
+            ->leftJoin('reply.user', 'replyAuthor')
             ->where('c.post = :postId')
             ->andWhere('c.parent IS NULL')
             ->andWhere('c.isHidden = false')

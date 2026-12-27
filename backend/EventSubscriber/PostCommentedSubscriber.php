@@ -13,7 +13,8 @@ class PostCommentedSubscriber implements EventSubscriberInterface
 {
     public function __construct(
         private readonly NotificationService $notificationService,
-    ) {}
+    ) {
+    }
 
     public static function getSubscribedEvents(): array
     {
@@ -29,7 +30,7 @@ class PostCommentedSubscriber implements EventSubscriberInterface
         $comment = $event->comment;
         $recipient = $post->getUser();
 
-        // Do not notify the user for their own action
+        // Personne n'est notifié de sa propre action
         if ($recipient->getId() === $commenter->getId()) {
             return;
         }
@@ -42,7 +43,7 @@ class PostCommentedSubscriber implements EventSubscriberInterface
                 'actorPseudo' => $commenter->getPseudo(),
                 'actorAvatar' => $commenter->getAvatarUrl(),
                 'postId' => $post->getId(),
-                'commentExcerpt' => mb_substr($comment->getContent() ?? '', 0, 100),
+                'commentExcerpt' => mb_substr($comment->getContent(), 0, 100),
             ],
         );
     }

@@ -13,7 +13,8 @@ class PostLikedSubscriber implements EventSubscriberInterface
 {
     public function __construct(
         private readonly NotificationService $notificationService,
-    ) {}
+    ) {
+    }
 
     public static function getSubscribedEvents(): array
     {
@@ -28,7 +29,7 @@ class PostLikedSubscriber implements EventSubscriberInterface
         $liker = $event->liker;
         $recipient = $post->getUser();
 
-        // Do not notify the user for their own action
+        // Personne n'est notifié de sa propre action
         if ($recipient->getId() === $liker->getId()) {
             return;
         }
@@ -41,7 +42,7 @@ class PostLikedSubscriber implements EventSubscriberInterface
                 'actorPseudo' => $liker->getPseudo(),
                 'actorAvatar' => $liker->getAvatarUrl(),
                 'postId' => $post->getId(),
-                'postExcerpt' => mb_substr($post->getContent() ?? '', 0, 100),
+                'postExcerpt' => mb_substr($post->getContent(), 0, 100),
             ],
         );
     }

@@ -41,6 +41,7 @@ class Comment
     #[ORM\JoinColumn(name: 'parent_id', referencedColumnName: 'id', nullable: true, onDelete: 'CASCADE')]
     private ?Comment $parent = null;
 
+    /** @var Collection<int, Comment> */
     #[ORM\OneToMany(targetEntity: self::class, mappedBy: 'parent', cascade: ['remove'])]
     private Collection $replies;
 

@@ -53,16 +53,20 @@ class Post
     #[ORM\JoinColumn(name: 'user_id', referencedColumnName: 'id', nullable: false, onDelete: 'CASCADE')]
     private User $user;
 
+    /** @var Collection<int, PostMedia> */
     #[ORM\OneToMany(targetEntity: PostMedia::class, mappedBy: 'post', cascade: ['persist', 'remove'], orphanRemoval: true)]
     #[ORM\OrderBy(['position' => 'ASC'])]
     private Collection $medias;
 
+    /** @var Collection<int, Comment> */
     #[ORM\OneToMany(targetEntity: Comment::class, mappedBy: 'post', cascade: ['remove'])]
     private Collection $comments;
 
+    /** @var Collection<int, Like> */
     #[ORM\OneToMany(targetEntity: Like::class, mappedBy: 'post', cascade: ['remove'])]
     private Collection $likes;
 
+    /** @var Collection<int, Repost> */
     #[ORM\OneToMany(targetEntity: Repost::class, mappedBy: 'post', cascade: ['remove'])]
     private Collection $reposts;
 
@@ -82,7 +86,7 @@ class Post
         $this->updatedAt = new \DateTimeImmutable();
     }
 
-    // ── Counters (denormalized) ──────────────────────────────────────────────
+    // ── Compteurs dénormalisés ───────────────────────────────────────────────
 
     public function incrementLikesCount(): void
     {
@@ -120,7 +124,7 @@ class Post
         }
     }
 
-    // ── Getters & Setters ────────────────────────────────────────────────────
+    // ── Accesseurs ───────────────────────────────────────────────────────────
 
     public function getId(): int
     {
