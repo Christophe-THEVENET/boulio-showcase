@@ -5,21 +5,28 @@ import {
   useQueryClient,
 } from '@tanstack/react-query'
 import { apiClient } from '@/lib/api-client'
-import { getCsrfToken } from '@/lib/csrf'
 import { userKeys } from '@/api/users'
 import type { Comment, PaginatedPosts, Post, PostMedia } from '@/types/post'
+import type { FeedSort } from '@/types/user'
 
 export const postKeys = {
-  feed: (sort: string) => ['posts', sort] as const,
+  all: ['posts'] as const,
+  feed: (sort: FeedSort) => ['posts', sort] as const,
   comments: (postId: number) => ['comments', postId] as const,
 }
 
-// ── Queries ──────────────────────────────────────────────────────────────────
+/** Ce qu'un membre écrit dans un post ; ses fichiers partent à part, une fois le post créé. */
+interface PostDraft {
+  content: string
+  videoUrl: string | null
+}
 
-export function useInfinitePostsQuery(sort: 'chrono' | 'trending' | 'following') {
+// ── Lectures ─────────────────────────────────────────────────────────────────
+
+export function useInfinitePostsQuery(sort: FeedSort) {
   return useInfiniteQuery({
     queryKey: postKeys.feed(sort),
-    queryFn: ({ pageParam = 1 }) =>
+    queryFn: ({ pageParam }) =>
       apiClient<PaginatedPosts>(`/posts?sort=${sort}&page=${pageParam}`),
     initialPageParam: 1,
     getNextPageParam: (last) =>
@@ -29,28 +36,41 @@ export function useInfinitePostsQuery(sort: 'chrono' | 'trending' | 'following')
   })
 }
 
-export function useCommentsQuery(postId: number) {
+/**
+ * @param enabled Vrai une fois le volet ouvert. Chargés d'office, les commentaires partaient en une
+ *                requête par carte dès l'affichage du fil, et les images attendaient derrière.
+ */
+export function useCommentsQuery(postId: number, enabled: boolean) {
   return useQuery({
     queryKey: postKeys.comments(postId),
     queryFn: () => apiClient<Comment[]>(`/posts/${postId}/comments`),
     staleTime: 1000 * 30,
+    enabled,
   })
 }
 
-// ── Mutations ─────────────────────────────────────────────────────────────────
+// ── Écritures ────────────────────────────────────────────────────────────────
+
+export function useCreatePostMutation(userId?: number) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (draft: PostDraft) =>
+      apiClient<Post>('/posts', { method: 'POST', body: JSON.stringify(draft) }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: postKeys.all })
+      if (userId) void queryClient.invalidateQueries({ queryKey: userKeys.posts(userId, 1) })
+    },
+  })
+}
 
 export function useUpdatePostMutation() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: ({ postId, content, videoUrl }: { postId: number; content: string; videoUrl?: string | null }) =>
-      apiClient<Post>(`/posts/${postId}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ content, videoUrl: videoUrl !== undefined ? (videoUrl || null) : undefined }),
-      }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['posts'] })
-    },
+    mutationFn: ({ postId, ...draft }: PostDraft & { postId: number }) =>
+      apiClient<Post>(`/posts/${postId}`, { method: 'PATCH', body: JSON.stringify(draft) }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: postKeys.all }),
   })
 }
 
@@ -61,24 +81,8 @@ export function useDeletePostMutation(userId?: number) {
     mutationFn: (postId: number) =>
       apiClient<void>(`/posts/${postId}`, { method: 'DELETE' }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['posts'] })
-      if (userId) queryClient.invalidateQueries({ queryKey: userKeys.posts(userId, 1) })
-    },
-  })
-}
-
-export function useCreatePostMutation(userId?: number) {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: ({ content, videoUrl }: { content: string; videoUrl?: string | null }) =>
-      apiClient<Post>('/posts', {
-        method: 'POST',
-        body: JSON.stringify({ content, videoUrl: videoUrl || null }),
-      }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['posts'] })
-      if (userId) queryClient.invalidateQueries({ queryKey: userKeys.posts(userId, 1) })
+      void queryClient.invalidateQueries({ queryKey: postKeys.all })
+      if (userId) void queryClient.invalidateQueries({ queryKey: userKeys.posts(userId, 1) })
     },
   })
 }
@@ -111,47 +115,27 @@ export function useUnrepostMutation() {
   })
 }
 
+export function useUploadMediaMutation() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: ({ postId, files }: { postId: number; files: File[] }) => {
+      const body = new FormData()
+      files.forEach((file) => body.append('files[]', file))
+
+      return apiClient<PostMedia[]>(`/posts/${postId}/media`, { method: 'POST', body })
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: postKeys.all }),
+  })
+}
+
 export function useDeleteMediaMutation() {
   const queryClient = useQueryClient()
 
   return useMutation({
     mutationFn: ({ postId, mediaId }: { postId: number; mediaId: number }) =>
       apiClient<void>(`/posts/${postId}/media/${mediaId}`, { method: 'DELETE' }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['posts'] })
-    },
-  })
-}
-
-export function useUploadMediaMutation() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: async ({ postId, files }: { postId: number; files: File[] }) => {
-      const formData = new FormData()
-      files.forEach((file) => formData.append('files[]', file))
-
-      const headers: Record<string, string> = {}
-      const csrfToken = getCsrfToken()
-      if (csrfToken) headers['X-CSRF-Token'] = csrfToken
-
-      const res = await fetch(`/api/v1/posts/${postId}/media`, {
-        method: 'POST',
-        headers,
-        credentials: 'include',
-        body: formData,
-      })
-
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}))
-        throw new Error(data.error ?? 'Erreur upload.')
-      }
-
-      return res.json() as Promise<PostMedia[]>
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['posts'] })
-    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: postKeys.all }),
   })
 }
 
@@ -165,8 +149,8 @@ export function useCreateCommentMutation(postId: number) {
         body: JSON.stringify({ content }),
       }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: postKeys.comments(postId) })
-      queryClient.invalidateQueries({ queryKey: ['posts'] })
+      void queryClient.invalidateQueries({ queryKey: postKeys.comments(postId) })
+      void queryClient.invalidateQueries({ queryKey: postKeys.all })
     },
   })
 }
@@ -181,8 +165,8 @@ export function useCreateReplyMutation(postId: number) {
         body: JSON.stringify({ content }),
       }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: postKeys.comments(postId) })
-      queryClient.invalidateQueries({ queryKey: ['posts'] })
+      void queryClient.invalidateQueries({ queryKey: postKeys.comments(postId) })
+      void queryClient.invalidateQueries({ queryKey: postKeys.all })
     },
   })
 }

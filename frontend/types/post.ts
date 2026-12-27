@@ -1,3 +1,6 @@
+import type { PaginatedResponse } from '@/types/api'
+import type { UserSummary } from '@/types/user'
+
 export interface PostUser {
   id: number
   pseudo: string
@@ -16,13 +19,9 @@ export interface PostMedia {
   size: number
   url: string
   position: number
-}
-
-export interface RepostedBy {
-  id: number
-  pseudo: string
-  displayName: string
-  avatar: string | null
+  /** Dimensions d'une image, pour garder sa place avant qu'elle arrive ; null pour un document. */
+  width: number | null
+  height: number | null
 }
 
 export interface Post {
@@ -38,24 +37,15 @@ export interface Post {
   user: PostUser
   medias: PostMedia[]
   videoUrl: string | null
-  repostedBy: RepostedBy | null
+  repostedBy: UserSummary | null
 }
 
 export interface Comment {
   id: number
   content: string
   createdAt: string
-  user: PostUser
+  user: UserSummary
   replies: Comment[]
 }
 
-export interface PaginatedPosts {
-  data: Post[]
-  pagination: {
-    page: number
-    perPage: number
-    total: number
-    totalPages: number
-    hasMore: boolean
-  }
-}
+export type PaginatedPosts = PaginatedResponse<Post>

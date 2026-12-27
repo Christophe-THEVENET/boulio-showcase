@@ -6,6 +6,7 @@ namespace App\Repository;
 
 use App\Entity\Post;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\ORM\QueryBuilder;
 use Doctrine\Persistence\ManagerRegistry;
 
@@ -20,250 +21,200 @@ class PostRepository extends ServiceEntityRepository
     }
 
     /**
-     * Returns a QueryBuilder for the chronological feed (visible posts only).
+     * Le fil, du plus récent au plus ancien.
      *
-     * @param int[] $excludeUserIds
+     * @param int[] $excludedUserIds
+     *
+     * @return array{0: Post[], 1: int} la page, et le total
      */
-    public function getChronoFeedQuery(array $excludeUserIds = []): QueryBuilder
+    public function findChronoFeed(array $excludedUserIds, int $limit, int $offset): array
     {
-        $qb = $this->createQueryBuilder('p')
-            ->where('p.isHidden = false')
-            ->orderBy('p.createdAt', 'DESC');
+        $qb = $this->visiblePosts();
 
-        if ($excludeUserIds !== []) {
-            $qb->andWhere('p.user NOT IN (:excludeUserIds)')
-               ->setParameter('excludeUserIds', $excludeUserIds);
+        if ($excludedUserIds !== []) {
+            $qb->andWhere('p.user NOT IN (:excludedUserIds)')
+               ->setParameter('excludedUserIds', $excludedUserIds);
         }
 
-        return $qb;
+        return $this->paginate($qb, $limit, $offset);
     }
 
     /**
-     * Returns trending post IDs using the score algorithm (native SQL for PostgreSQL):
-     * score = (likes×2 + comments×3 + reposts×2) / (age_in_hours + 1)
+     * Le fil des tendances, dans l'ordre de son score.
      *
-     * @param int[] $excludeUserIds
-     * @return int[]
+     * score = (j'aime × 2 + commentaires × 3 + repartages × 2) / (âge en heures + 1)
+     *
+     * En SQL natif : DQL ne connaît pas EXTRACT(EPOCH …). Tout ce qui varie passe en paramètre.
+     *
+     * @param int[] $excludedUserIds
+     *
+     * @return array{0: Post[], 1: int} la page, et le total
      */
-    public function getTrendingPostIds(int $limit = 20, int $offset = 0, array $excludeUserIds = []): array
+    public function findTrending(array $excludedUserIds, int $limit, int $offset): array
     {
+        // NOT IN () n'est pas du SQL valide ; 0 n'est l'identifiant de personne
+        $excluded = $excludedUserIds !== [] ? $excludedUserIds : [0];
         $conn = $this->getEntityManager()->getConnection();
 
-        $excludeClause = '';
-        if ($excludeUserIds !== []) {
-            $placeholders = implode(',', array_fill(0, count($excludeUserIds), '?'));
-            $excludeClause = "AND user_id NOT IN ({$placeholders})";
-        }
+        $ids = $conn->fetchFirstColumn(
+            <<<'SQL'
+                SELECT id FROM post
+                WHERE is_hidden = false AND user_id NOT IN (:excluded)
+                ORDER BY
+                    (likes_count * 2 + comments_count * 3 + reposts_count * 2)
+                    / (EXTRACT(EPOCH FROM NOW() - created_at) / 3600 + 1) DESC,
+                    created_at DESC
+                LIMIT :limit OFFSET :offset
+                SQL,
+            ['excluded' => $excluded, 'limit' => $limit, 'offset' => $offset],
+            ['excluded' => ArrayParameterType::INTEGER],
+        );
+        $total = (int) $conn->fetchOne(
+            'SELECT COUNT(*) FROM post WHERE is_hidden = false AND user_id NOT IN (:excluded)',
+            ['excluded' => $excluded],
+            ['excluded' => ArrayParameterType::INTEGER],
+        );
 
-        $sql = <<<SQL
-            SELECT id FROM post
-            WHERE is_hidden = false {$excludeClause}
-            ORDER BY
-                (likes_count * 2 + comments_count * 3 + reposts_count * 2)
-                / (EXTRACT(EPOCH FROM NOW() - created_at) / 3600 + 1)
-                DESC
-            LIMIT ? OFFSET ?
-        SQL;
+        // Rendus dans l'ordre du score, que la seconde lecture ne connaît pas
+        $posts = $this->findIndexedById($ids);
 
-        $params = array_merge(array_values($excludeUserIds), [$limit, $offset]);
-        $result = $conn->executeQuery($sql, $params);
-
-        return array_column($result->fetchAllAssociative(), 'id');
+        return [array_values(array_filter(array_map(static fn (int $id): ?Post => $posts[$id] ?? null, $ids))), $total];
     }
 
     /**
-     * Returns trending posts as entities, hydrated via Doctrine.
+     * Les posts de ces membres, du plus récent au plus ancien.
      *
-     * @param int[] $excludeUserIds
-     * @return Post[]
-     */
-    public function findTrending(int $limit = 20, int $offset = 0, array $excludeUserIds = []): array
-    {
-        $ids = $this->getTrendingPostIds($limit, $offset, $excludeUserIds);
-
-        if ([] === $ids) {
-            return [];
-        }
-
-        $posts = $this->createQueryBuilder('p')
-            ->where('p.id IN (:ids)')
-            ->setParameter('ids', $ids)
-            ->getQuery()
-            ->getResult();
-
-        // Preserve trending order from native SQL
-        $indexed = [];
-        foreach ($posts as $post) {
-            $indexed[$post->getId()] = $post;
-        }
-
-        $ordered = [];
-        foreach ($ids as $id) {
-            if (isset($indexed[$id])) {
-                $ordered[] = $indexed[$id];
-            }
-        }
-
-        return $ordered;
-    }
-
-    /**
-     * Returns paginated posts from users followed by the given user.
+     * @param int[] $authorIds
      *
-     * @param int[] $followingIds
-     * @return array{0: Post[], 1: int}
+     * @return array{0: Post[], 1: int} la page, et le total
      */
-    public function findFollowingFeed(array $followingIds, int $limit = 20, int $offset = 0): array
+    public function findByAuthors(array $authorIds, int $limit, int $offset): array
     {
-        if ([] === $followingIds) {
+        if ($authorIds === []) {
             return [[], 0];
         }
 
-        $qb = $this->createQueryBuilder('p')
-            ->where('p.isHidden = false')
-            ->andWhere('p.user IN (:ids)')
-            ->setParameter('ids', $followingIds)
-            ->orderBy('p.createdAt', 'DESC');
+        $qb = $this->visiblePosts()
+            ->andWhere('p.user IN (:authorIds)')
+            ->setParameter('authorIds', $authorIds);
 
-        $total = (int) (clone $qb)
-            ->select('COUNT(p.id)')
-            ->resetDQLPart('orderBy')
-            ->getQuery()
-            ->getSingleScalarResult();
-
-        $posts = $qb
-            ->setFirstResult($offset)
-            ->setMaxResults($limit)
-            ->getQuery()
-            ->getResult();
-
-        return [$posts, $total];
+        return $this->paginate($qb, $limit, $offset);
     }
 
     /**
-     * Returns posts by a specific user, ordered by date.
+     * Les posts d'un membre et ceux qu'il a repartagés, mêlés par date.
      *
-     * @return Post[]
+     * `repostedAt` est la date de tri : celle du repartage, ou celle du post s'il est de lui.
+     * `reposterId` est null pour un post de lui.
+     *
+     * @return array{0: array<array{post: Post, reposterId: int|null, repostedAt: string}>, 1: int} la page, et le total
      */
-    public function findByUser(int $userId): array
+    public function findTimeline(int $userId, int $limit, int $offset): array
     {
-        return $this->createQueryBuilder('p')
-            ->where('p.user = :userId')
-            ->andWhere('p.isHidden = false')
-            ->setParameter('userId', $userId)
-            ->orderBy('p.createdAt', 'DESC')
-            ->getQuery()
-            ->getResult();
-    }
+        $conn = $this->getEntityManager()->getConnection();
 
-    /**
-     * Returns paginated posts by a specific user.
-     *
-     * @return array{0: Post[], 1: int}
-     */
-    public function findByUserPaginated(int $userId, int $limit = 20, int $offset = 0): array
-    {
-        $qb = $this->createQueryBuilder('p')
-            ->where('p.user = :userId')
-            ->andWhere('p.isHidden = false')
-            ->setParameter('userId', $userId)
-            ->orderBy('p.createdAt', 'DESC');
-
-        $total = (int) (clone $qb)
-            ->select('COUNT(p.id)')
-            ->resetDQLPart('orderBy')
-            ->getQuery()
-            ->getSingleScalarResult();
-
-        $posts = $qb
-            ->setFirstResult($offset)
-            ->setMaxResults($limit)
-            ->getQuery()
-            ->getResult();
-
-        return [$posts, $total];
-    }
-
-    /**
-     * Returns paginated posts AND reposts by a specific user, merged chronologically.
-     *
-     * Each row is an array with:
-     *   - 'post'       Post entity
-     *   - 'reposterId' int|null  — non-null when the entry is a repost
-     *   - 'repostedAt' string    — ISO date used for sorting (post.createdAt for originals, repost.createdAt for reposts)
-     *
-     * @return array{0: array<array{post: Post, reposterId: int|null, repostedAt: string}>, 1: int}
-     */
-    public function findByUserWithRepostsPaginated(int $userId, int $limit = 20, int $offset = 0): array
-    {
-        $em   = $this->getEntityManager();
-        $conn = $em->getConnection();
-
-        // UNION of original posts + reposts — both sorted by the relevant date
-        $sql = "
-            SELECT p.id AS post_id, p.created_at AS sort_date, NULL::int AS reposter_id
-            FROM post p
-            WHERE p.user_id = :userId AND p.is_hidden = false
-
-            UNION ALL
-
-            SELECT p.id AS post_id, r.created_at AS sort_date, r.user_id AS reposter_id
-            FROM repost r
-            JOIN post p ON r.post_id = p.id
-            WHERE r.user_id = :userId AND p.is_hidden = false
-
-            ORDER BY sort_date DESC
-            LIMIT :limit OFFSET :offset
-        ";
-
-        $countSql = "
-            SELECT COUNT(*) FROM (
-                SELECT p.id
+        $rows = $conn->fetchAllAssociative(
+            <<<'SQL'
+                SELECT p.id AS post_id, p.created_at AS sort_date, NULL::int AS reposter_id
                 FROM post p
                 WHERE p.user_id = :userId AND p.is_hidden = false
 
                 UNION ALL
 
-                SELECT p.id
+                SELECT p.id AS post_id, r.created_at AS sort_date, r.user_id AS reposter_id
                 FROM repost r
                 JOIN post p ON r.post_id = p.id
                 WHERE r.user_id = :userId AND p.is_hidden = false
-            ) AS combined
-        ";
 
-        $rows  = $conn->fetchAllAssociative($sql, ['userId' => $userId, 'limit' => $limit, 'offset' => $offset]);
-        $total = (int) $conn->fetchOne($countSql, ['userId' => $userId]);
+                ORDER BY sort_date DESC
+                LIMIT :limit OFFSET :offset
+                SQL,
+            ['userId' => $userId, 'limit' => $limit, 'offset' => $offset],
+        );
+        $total = (int) $conn->fetchOne(
+            <<<'SQL'
+                SELECT
+                    (SELECT COUNT(*) FROM post p WHERE p.user_id = :userId AND p.is_hidden = false)
+                    + (SELECT COUNT(*) FROM repost r JOIN post p ON r.post_id = p.id
+                       WHERE r.user_id = :userId AND p.is_hidden = false)
+                SQL,
+            ['userId' => $userId],
+        );
 
-        if (empty($rows)) {
-            return [[], $total];
+        $posts = $this->findIndexedById(array_unique(array_column($rows, 'post_id')));
+
+        $timeline = [];
+        foreach ($rows as $row) {
+            if (isset($posts[$row['post_id']])) {
+                $timeline[] = [
+                    'post' => $posts[$row['post_id']],
+                    'reposterId' => $row['reposter_id'],
+                    'repostedAt' => $row['sort_date'],
+                ];
+            }
         }
 
-        // Batch-load Post entities
-        $postIds = array_unique(array_column($rows, 'post_id'));
-        $posts   = $this->createQueryBuilder('p')
-            ->where('p.id IN (:ids)')
-            ->setParameter('ids', $postIds)
+        return [$timeline, $total];
+    }
+
+    /**
+     * Charge les médias de tous ces posts en une requête : Doctrine remplit les collections des
+     * entités déjà connues. Joints au fil lui-même, ils fausseraient sa limite (une ligne par média).
+     *
+     * @param Post[] $posts
+     */
+    public function preloadMedias(array $posts): void
+    {
+        $this->createQueryBuilder('p')
+            ->addSelect('m')
+            ->leftJoin('p.medias', 'm')
+            ->where('p IN (:posts)')
+            ->setParameter('posts', $posts)
             ->getQuery()
             ->getResult();
+    }
 
-        $postMap = [];
-        foreach ($posts as $post) {
-            $postMap[$post->getId()] = $post;
+    /** Les posts visibles et leur auteur, chargé avec eux : sinon, une requête de plus par post. */
+    private function visiblePosts(): QueryBuilder
+    {
+        return $this->createQueryBuilder('p')
+            ->addSelect('u')
+            ->join('p.user', 'u')
+            ->where('p.isHidden = false')
+            ->orderBy('p.createdAt', 'DESC');
+    }
+
+    /**
+     * @param int[] $ids
+     *
+     * @return array<int, Post> rangés par identifiant
+     */
+    private function findIndexedById(array $ids): array
+    {
+        if ($ids === []) {
+            return [];
         }
 
-        $result = [];
-        foreach ($rows as $row) {
-            $postId = (int) $row['post_id'];
-            if (!isset($postMap[$postId])) {
-                continue;
-            }
-            $result[] = [
-                'post'       => $postMap[$postId],
-                'reposterId' => $row['reposter_id'] !== null ? (int) $row['reposter_id'] : null,
-                'repostedAt' => $row['sort_date'],
-            ];
-        }
+        return $this->createQueryBuilder('p', 'p.id')
+            ->addSelect('u')
+            ->join('p.user', 'u')
+            ->where('p.id IN (:ids)')
+            ->setParameter('ids', $ids)
+            ->getQuery()
+            ->getResult();
+    }
 
-        return [$result, $total];
+    /**
+     * @return array{0: Post[], 1: int} la page, et le total
+     */
+    private function paginate(QueryBuilder $qb, int $limit, int $offset): array
+    {
+        $total = (int) (clone $qb)
+            ->select('COUNT(p.id)')
+            ->resetDQLPart('orderBy')
+            ->getQuery()
+            ->getSingleScalarResult();
+
+        return [$qb->setFirstResult($offset)->setMaxResults($limit)->getQuery()->getResult(), $total];
     }
 }

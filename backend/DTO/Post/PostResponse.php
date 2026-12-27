@@ -4,15 +4,15 @@ declare(strict_types=1);
 
 namespace App\DTO\Post;
 
+use App\DTO\User\UserSummaryResponse;
 use App\Entity\Post;
 use App\Entity\User;
 
 final readonly class PostResponse
 {
     /**
-     * @param array<string, mixed>        $user
-     * @param array<array<string, mixed>> $medias
-     * @param array<string, mixed>|null   $repostedBy
+     * @param array<string, mixed> $user
+     * @param PostMediaResponse[]  $medias
      */
     public function __construct(
         public int $id,
@@ -27,45 +27,19 @@ final readonly class PostResponse
         public array $user,
         public array $medias,
         public ?string $videoUrl,
-        public ?array $repostedBy = null,
+        public ?UserSummaryResponse $repostedBy = null,
     ) {
     }
 
     public static function fromEntity(
         Post $post,
-        ?User $viewer,
         bool $isAuthorFollowedByMe = false,
         bool $isAuthorBlockedByMe = false,
         ?User $reposter = null,
         bool $isLiked = false,
         bool $isReposted = false,
-    ): self
-    {
+    ): self {
         $author = $post->getUser();
-
-        $medias = [];
-        foreach ($post->getMedias() as $media) {
-            $medias[] = [
-                'id'           => $media->getId(),
-                'filename'     => $media->getFilename(),
-                'originalName' => $media->getOriginalName(),
-                'type'         => $media->getType(),
-                'mimeType'     => $media->getMimeType(),
-                'size'         => $media->getSize(),
-                'url'          => '/storage/' . $media->getFilename(),
-                'position'     => $media->getPosition(),
-            ];
-        }
-
-        $repostedByData = null;
-        if ($reposter !== null) {
-            $repostedByData = [
-                'id'          => $reposter->getId(),
-                'pseudo'      => $reposter->getPseudo(),
-                'displayName' => $reposter->getDisplayName(),
-                'avatar'      => $reposter->getAvatarUrl(),
-            ];
-        }
 
         return new self(
             id: $post->getId(),
@@ -83,11 +57,11 @@ final readonly class PostResponse
                 'displayName' => $author->getDisplayName(),
                 'avatar' => $author->getAvatarUrl(),
                 'isFollowedByMe' => $isAuthorFollowedByMe,
-                'isBlockedByMe'  => $isAuthorBlockedByMe,
+                'isBlockedByMe' => $isAuthorBlockedByMe,
             ],
-            medias: $medias,
+            medias: array_values(array_map(PostMediaResponse::fromEntity(...), $post->getMedias()->toArray())),
             videoUrl: $post->getVideoUrl(),
-            repostedBy: $repostedByData,
+            repostedBy: $reposter !== null ? UserSummaryResponse::fromEntity($reposter) : null,
         );
     }
 }

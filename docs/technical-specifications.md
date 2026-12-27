@@ -1,10 +1,10 @@
-# BOULIO — Cahier des Charges Technique (MVP)
+# Boulio — Spécifications techniques
 
-**Projet** : Boulio — Plateforme communautaire dédiée à la pétanque  
-**Auteur** : Christophe THEVENET — DIGITOB  
-**Version** : 1.1 MVP  
-**Date** : Février 2025  
-**Référence** : boulio-cdc-fonctionnel.md
+**Projet** : Boulio, plateforme communautaire dédiée à la pétanque
+**Auteur** : Christophe THEVENET — DIGITOB
+
+> Ce document décrit l'application entière. Ce dépôt n'en montre que le flux Post : les fichiers cités ailleurs restent
+> dans le dépôt privé.
 
 ---
 
@@ -15,8 +15,8 @@
 | Technologie | Version | Rôle |
 |-------------|---------|------|
 | React | 19 | Framework UI |
-| TypeScript | 5+ | Typage statique — obligatoire, jamais de JS pur |
-| Vite | 6+ | Bundler et dev server |
+| TypeScript | 6 | Typage statique — obligatoire, jamais de JS pur |
+| Vite | 8 | Bundler et dev server |
 | TanStack Router | latest | Routing type-safe |
 | TanStack Query | latest | State serveur, cache, requêtes API |
 | Zustand | latest | State client global |
@@ -36,7 +36,7 @@
 
 | Technologie | Version | Rôle |
 |-------------|---------|------|
-| PHP | 8.3+ | Langage backend |
+| PHP | 8.4+ | Langage backend |
 | Symfony | 7.4 | Framework backend |
 | Doctrine ORM | 3+ | ORM et gestion BDD |
 | PostgreSQL | 16+ | Base de données principale |
@@ -44,22 +44,21 @@
 | Lexik JWT | latest | Authentification JWT |
 | KnpUOAuth2ClientBundle | latest | OAuth Google |
 | Flysystem | latest | Abstraction stockage fichiers |
-| Redis | 7+ | Cache (résultats FFPJP, cache applicatif) |
+| Redis | 7+ | Cache (résultats, mots interdits), compteurs des limites de tentatives |
 | Resend | latest | Emails transactionnels |
 
 **Conventions backend :**
 - PSR-12 strict
 - Architecture MVC — controllers légers, logique dans les services
 - POO stricte — encapsulation, héritage, polymorphisme, abstraction
-- Principes SOLID systématiquement appliqués
-- Commits et commentaires en **anglais**
+- Principes SOLID, sans abstraction « au cas où »
+- Commits en **anglais**, commentaires en **français**
 
 ### Services externes
 
 | Service | Usage |
 |---------|-------|
 | YouTube Data API v3 | Détection lives, récupération vidéos, liste chaînes |
-| API Perspective (Google) | Modération automatique — détection toxicité |
 | OAuth Google | Connexion sociale |
 | FFPJP (scraping) | Résultats concours par département |
 
@@ -68,7 +67,8 @@
 | Outil | Usage |
 |-------|-------|
 | Docker + Docker Compose | Environnement de développement local |
-| Coolify | CI/CD et déploiement VPS |
+| GitHub Actions | Contrôles et tests à chaque push sur `dev` et `main` |
+| Coolify | Déploiement sur le VPS, lancé par `make deploie` |
 | VPS (Hetzner/OVH) | Hébergement production |
 
 **Environnements :**
@@ -152,7 +152,25 @@ Request → Controller → Service → Repository → Entity/DTO → JsonRespons
 - Préfixe global : `/api/v1/`
 - Format : JSON exclusivement
 - Authentification : JWT en cookie HttpOnly
-- Pas d'API Platform — controllers Symfony natifs
+- Pas d'API Platform — controllers Symfony natifs, documentation OpenAPI par NelmioApiDocBundle
+- Codes HTTP justes : 201 créé, 204 sans contenu, 401 non connecté, 403 interdit, 404 introuvable, 422 données
+  invalides, 429 trop de demandes ; jamais un 200 qui contient une erreur
+
+**Format d'erreur unique**, Problem Details ([RFC 9457](https://www.rfc-editor.org/rfc/rfc9457)), produit à un seul
+endroit (`ApiProblemSubscriber`) :
+
+```json
+{
+  "type": "about:blank",
+  "title": "Unprocessable Content",
+  "status": 422,
+  "detail": "…",
+  "violations": [{ "propertyPath": "content", "title": "…" }]
+}
+```
+
+> Ce format a été ajouté dans ce dépôt vitrine. L'application en ligne garde encore son format d'origine
+> (`{"error": "…"}`), que son interface consomme.
 
 ### Endpoints principaux
 
@@ -177,7 +195,7 @@ GET    /api/v1/users/{id}/posts       Posts d'un membre
 
 #### Posts
 ```
-GET    /api/v1/posts                  Feed (query: ?sort=chrono|trending&page=1)
+GET    /api/v1/posts                  Feed (query: ?sort=chrono|trending|following&page=1)
 POST   /api/v1/posts                  Créer un post
 GET    /api/v1/posts/{id}             Détail d'un post
 PATCH  /api/v1/posts/{id}             Modifier un post (auteur uniquement — Voter)
@@ -186,44 +204,33 @@ POST   /api/v1/posts/{id}/like        Liker un post
 DELETE /api/v1/posts/{id}/like        Unliker un post
 POST   /api/v1/posts/{id}/repost      Reposter
 DELETE /api/v1/posts/{id}/repost      Annuler repost
+POST   /api/v1/posts/{id}/media         Joindre des fichiers
+DELETE /api/v1/posts/{id}/media/{mediaId}  Retirer un fichier
 ```
 
 #### Commentaires
 ```
 GET    /api/v1/posts/{id}/comments           Commentaires d'un post
 POST   /api/v1/posts/{id}/comments           Ajouter un commentaire
-POST   /api/v1/comments/{id}/replies         Répondre à un commentaire (niveau 2 max)
+POST   /api/v1/posts/{id}/comments/{commentId}/replies  Répondre à un commentaire (niveau 2 max)
 DELETE /api/v1/comments/{id}                 Supprimer un commentaire
-```
-
-#### Blog
-```
-GET    /api/v1/articles               Liste articles publiés (paginée)
-POST   /api/v1/articles               Créer un article (Contributeur+)
-GET    /api/v1/articles/{id}          Détail article
-PATCH  /api/v1/articles/{id}          Modifier article
-DELETE /api/v1/articles/{id}          Supprimer article
-POST   /api/v1/articles/{id}/publish  Publier (Admin ou Contributeur confirmé)
-```
-
-#### Commentaires d'articles
-```
-GET    /api/v1/articles/{id}/comments          Commentaires d'un article
-POST   /api/v1/articles/{id}/comments          Ajouter un commentaire
-POST   /api/v1/article-comments/{id}/replies   Répondre à un commentaire (niveau 2 max)
-DELETE /api/v1/article-comments/{id}           Supprimer un commentaire
 ```
 
 #### Forum
 ```
 GET    /api/v1/forum/categories          Liste catégories
 GET    /api/v1/forum/categories/{id}     Threads d'une catégorie
-POST   /api/v1/forum/threads             Créer un thread
-GET    /api/v1/forum/threads/{id}        Détail thread + messages
-POST   /api/v1/forum/threads/{id}/posts  Répondre dans un thread
-DELETE /api/v1/forum/posts/{id}          Supprimer un message
+GET    /api/v1/forum/threads             Threads de toutes les catégories, les plus récents d'abord
+POST   /api/v1/forum/threads             Créer un thread (titre seul, sans message d'ouverture)
+GET    /api/v1/forum/threads/{slug}      Détail thread + messages, ordre chronologique (ancien slug servi aussi) ; ?page=N, sans page = dernière page
+POST   /api/v1/forum/threads/{id}/posts  Poster un message dans un thread
+DELETE /api/v1/forum/posts/{id}          Supprimer un message (le thread reste, même vide)
 POST   /api/v1/forum/categories/suggest   Suggérer une catégorie (Membre)
 ```
+
+Un thread n'a pas de message d'ouverture : il naît avec son titre, et tous les
+messages s'y postent ensuite. Un thread vide est un état normal ; seule la
+modération supprime un thread.
 
 #### Chat
 ```
@@ -239,7 +246,12 @@ GET    /api/v1/youtube/live            Chaînes actuellement en live
 
 #### Résultats concours
 ```
-GET    /api/v1/competitions/{dept}     Résultats par département (code dept ex: 63)
+GET    /api/v1/competitions            Concours (?status=finished&dept[]=063&page=1), avec leur issue : `winner` ou `qualified_count`
+GET    /api/v1/competitions/live       Concours en cours
+GET    /api/v1/competitions/coverage   Départements suivis, et leur nombre de concours terminés (`results_count`)
+GET    /api/v1/competitions/{slug}     Fiche : tours, parties, équipes
+GET    /api/v1/players?q=nom           Joueurs par début de nom, avec leurs concours et leur résultat (20 par page, `page=2`).
+                                       Sans les catégories jeunes ni les fiches masquées
 ```
 
 #### Notifications
@@ -252,7 +264,7 @@ PATCH  /api/v1/me/notification-prefs   Préférences de notifications
 
 #### Signalements (Modération)
 ```
-POST   /api/v1/reports                 Signaler un contenu (post, commentaire, commentaire article, message forum)
+POST   /api/v1/reports                 Signaler un contenu (post, commentaire, message forum)
 ```
 
 #### Admin
@@ -267,6 +279,7 @@ DELETE /api/v1/admin/youtube/channels/{id} Supprimer une chaîne
 POST   /api/v1/admin/forum/categories  Créer une catégorie forum
 PATCH  /api/v1/admin/forum/categories/{id} Modifier une catégorie
 DELETE /api/v1/admin/forum/categories/{id} Supprimer une catégorie
+PATCH  /api/v1/admin/forum/threads/{id}    Renommer un thread (le slug suit, l'ancien redirige en 301)
 POST   /api/v1/admin/notifications/broadcast Notification globale
 GET    /api/v1/admin/banned-words          Liste des mots interdits
 POST   /api/v1/admin/banned-words          Ajouter un mot interdit
@@ -294,15 +307,13 @@ DELETE /api/v1/admin/banned-words/{id}     Supprimer un mot interdit
 ### Autorisations
 
 - **Voters Symfony** pour les autorisations par ressource (ex: seul l'auteur peut modifier un post, l'auteur ou un modérateur peut supprimer un post)
-- **Rôles Symfony** : `ROLE_USER`, `ROLE_CONTRIBUTOR`, `ROLE_CONTRIBUTOR_CONFIRMED`, `ROLE_MODERATOR`, `ROLE_ADMIN`
+- **Rôles Symfony** : `ROLE_USER`, `ROLE_MODERATOR`, `ROLE_ADMIN`
 - Hiérarchie des rôles configurée dans `security.yaml` :
 
 ```yaml
 role_hierarchy:
-    ROLE_CONTRIBUTOR: ROLE_USER
-    ROLE_CONTRIBUTOR_CONFIRMED: ROLE_CONTRIBUTOR
     ROLE_MODERATOR: ROLE_USER
-    ROLE_ADMIN: [ROLE_MODERATOR, ROLE_CONTRIBUTOR_CONFIRMED]
+    ROLE_ADMIN: ROLE_MODERATOR
 ```
 
 ### Sécurité générale
@@ -313,7 +324,7 @@ role_hierarchy:
 - **Rate limiting** sur les endpoints sensibles : login, register, signalement, création post
 - HTTPS obligatoire en production
 - Variables sensibles en `.env.local` (jamais commitées)
-- Headers de sécurité HTTP configurés (X-Frame-Options, CSP, HSTS)
+- Headers de sécurité HTTP configurés (X-Frame-Options, CSP, HSTS) ; seule page affichable dans un autre site : `GET /integration/resultats/{code}` (HTML, publique), le tableau de résultats des comités
 
 ---
 
@@ -334,27 +345,12 @@ role_hierarchy:
 
 ---
 
-## 6. Scraping FFPJP
+## 6. Résultats de concours
 
-### Stratégie
-
-1. Inspecter les requêtes réseau du site FFPJP — si appels JSON détectés, utiliser l'endpoint directement
-2. Sinon : scraping HTML avec **Symfony HttpClient** + **DomCrawler**
-
-### Cache Redis
-
-- Résultats mis en cache **15 minutes** par département
-- Clé Redis : `ffpjp:results:{dept}`
-- Invalidation manuelle possible depuis le back-office Admin
-- Évite les requêtes répétées vers le site FFPJP
-
-### Service dédié
-
-```
-src/Scraper/FfpjpScraperService.php
-```
-
-Encapsule toute la logique de scraping, appelé par le Controller via le Service competitions.
+- Des relevés planifiés (crons) lisent le site de la fédération avec **Symfony HttpClient** et **DomCrawler**, et
+  enregistrent les concours en base
+- Un processus à part (`worker`) suit les concours du jour
+- L'API lit la base à travers un cache Redis : aucune visite ne déclenche d'appel au site source
 
 ---
 
@@ -362,55 +358,42 @@ Encapsule toute la logique de scraping, appelé par le Controller via le Service
 
 ### YouTube Data API v3
 
-- Clé API stockée en variable d'environnement
-- Vérification du statut live toutes les **2-3 minutes** via un Symfony Scheduler ou cron
-- Résultats cachés dans Redis : `youtube:channels:status`
-- Notification Mercure publiée sur `youtube/live` dès qu'un live démarre
-
-### Quota API YouTube
-
-- Quota gratuit : 10 000 unités/jour
-- Une vérification de statut = ~1 unité par chaîne
-- Largement suffisant pour le MVP (ex: 20 chaînes × 480 vérifications/jour = 9 600 unités)
+- Clé API stockée en variable d'environnement, envoyée dans l'en-tête `X-Goog-Api-Key`
+- Une commande planifiée vérifie les chaînes chaque minute : flux RSS d'abord, puis un seul appel groupé à l'API
+- Une chaîne peut diffuser plusieurs lives à la fois : tous sont gardés
+- Notification Mercure publiée sur `youtube/live` dès que les lives d'une chaîne changent
+- Le service compte ses unités et se restreint avant d'épuiser le quota gratuit de la journée
 
 ---
 
 ## 8. Gestion des médias
 
-### Flysystem (stockage local MVP)
+### Stockage (Flysystem)
 
-- Images et PDF uploadés stockés sur le VPS
-- Répertoire : `/var/www/boulio/storage/`
-- Accessible via URL publique : `https://boulio.fr/storage/...`
-- Abstraction Flysystem permet migration vers Cloudflare R2 en v2 sans refactoring
+- Fichiers stockés sur le VPS, hors du code
+- Accessible via URL publique : `/storage/...`
+- Abstraction Flysystem permettrait de passer à un stockage objet sans toucher au reste
 
 ### Contraintes uploads
 
-- Images posts : 5 max par post, formats JPG/PNG/WebP, taille max 5MB par image
-- PDF : 1 par post, taille max 10MB
-- Image de couverture article : 1 par article, formats JPG/PNG/WebP, taille max 5MB
-- Redimensionnement automatique des images (thumbnail + full) via Imagine Bundle ou Intervention Image
+- Images posts : 5 max par post, formats JPG/PNG/WebP, 5 Mo par image
+- Documents : 4 par post, PDF, Word ou Excel, 10 Mo chacun
+- Type réel lu dans le contenu, jamais d'après l'extension
+- Images réduites et converties en WebP, version téléphone à part ; dimensions gardées en base
 
 ---
 
-## 9. Modération automatique
-
-### Pipeline de modération
+## 9. Modération
 
 ```
-Contenu soumis (post, commentaire, message forum, message chat)
-    → Filtre mots interdits (Redis set)
-    → API Perspective (score toxicité)
-    → Si score > seuil : masquage automatique + alerte modérateur
-    → Sinon : publication normale
+Contenu soumis (post, commentaire, message du forum ou du chat)
+    → Mot interdit : refus, 422
+    → Sinon : publication
+    → Signalement d'un membre : file de modération
 ```
 
-### API Perspective
-
-- Endpoint : `https://commentanalyzer.googleapis.com/v1alpha1/comments:analyze`
-- Attributs analysés : `TOXICITY`, `INSULT`, `THREAT`
-- Seuil configurable par l'Admin (défaut : 0.8)
-- Appel asynchrone pour ne pas bloquer la réponse API
+- `ModerationService` cherche des mots entiers, sans tenir compte des majuscules
+- La liste est lue en base au premier contrôle puis gardée dans Redis ; un changement par un admin la recharge
 
 ---
 
@@ -420,9 +403,9 @@ Contenu soumis (post, commentaire, message forum, message chat)
 score = (likes × 2 + commentaires × 3 + reposts × 2) / (âge_en_heures + 1)
 ```
 
-- Recalculé à chaque requête du feed "tendances"
-- Implémenté en DQL Doctrine (calcul côté PostgreSQL pour les performances)
-- Strategy pattern — `ChronoFeedStrategy` et `TrendingFeedStrategy` interchangeables
+- Calculé par PostgreSQL à chaque lecture du fil « tendances » (`PostRepository::findTrending`)
+- **Strategy** : un tri = une classe qui implémente `FeedStrategy` (`ChronoFeed`, `TrendingFeed`, `FollowingFeed`).
+  `FeedService` choisit d'après `FeedSort` ; un nouveau tri s'ajoute sans modifier les autres
 
 ---
 
@@ -447,7 +430,6 @@ score = (likes × 2 + commentaires × 3 + reposts × 2) / (âge_en_heures + 1)
 - En tant que visiteur, je veux consulter les résultats sans m'inscrire pour accéder à l'information librement
 
 ### Forum
-- En tant que membre, je veux poster dans la catégorie Mercato pour discuter des transferts de mon département
 - En tant que membre, je veux suggérer une nouvelle catégorie de forum pour enrichir les discussions
 
 ### Modération
@@ -486,15 +468,12 @@ GOOGLE_CLIENT_SECRET=
 # YouTube Data API
 YOUTUBE_API_KEY=
 
-# API Perspective
-PERSPECTIVE_API_KEY=
-
 # Resend (emails)
 RESEND_API_KEY=
 
 # Stockage
 STORAGE_PATH=/var/www/boulio/storage
-STORAGE_PUBLIC_URL=https://boulio.fr/storage
+STORAGE_PUBLIC_URL=
 ```
 
 ---
@@ -505,12 +484,12 @@ STORAGE_PUBLIC_URL=https://boulio.fr/storage
 
 ```yaml
 services:
-  php:        # PHP 8.3 + FPM + extensions Symfony
+  php:        # PHP 8.4 + FPM + extensions Symfony
   nginx:      # Serveur web
   postgres:   # PostgreSQL 16
   redis:      # Redis 7
   mercure:    # Hub Mercure
-  frontend:   # Node 20 + Vite dev server
+  frontend:   # Node 24 + Vite dev server
 ```
 
 ### Ports locaux
@@ -532,7 +511,7 @@ services:
 - PSR-12 strict
 - Typage strict (`declare(strict_types=1)` dans chaque fichier)
 - Type hints systématiques (paramètres + retours)
-- Commentaires et commits en **anglais**
+- Commentaires en **français**, pour dire pourquoi ; commits en **anglais**
 - PHPDoc sur les méthodes publiques des services
 
 ### TypeScript / React
@@ -547,18 +526,21 @@ services:
 
 - Branches : `feature/nom-feature`, `fix/nom-bug`, `chore/nom-tache`
 - Commits conventionnels en anglais : `feat:`, `fix:`, `chore:`, `docs:`, `refactor:`
-- PR sur `main` uniquement depuis une branche feature
+- `dev` fusionnée dans `main`, puis `make deploie`
 
 ---
 
-## 15. Backlog technique v2
+## 15. Tests et mise en ligne
 
-| Tâche | Description |
-|-------|-------------|
-| Stockage Cloudflare R2 | Migration Flysystem local → R2 |
-| Notifications email | Intégration Resend complète avec templates |
-| Environnement staging | 2ème instance VPS ou Coolify staging |
-| Tests automatisés | PHPUnit (backend) + Vitest (frontend) |
-| Système de follow | Table `user_follow` + feed personnalisé |
-| Espaces clubs | Entités Club, pages dédiées, rôle Club |
-| Monitoring | Sentry ou Bugsnag pour les erreurs production |
+| Contrôle | Outil |
+|---|---|
+| Style du code | PHP-CS-Fixer (PSR-12), ESLint |
+| Types | TypeScript strict, `tsc` |
+| Serveur | PHPUnit : services, puis chaque route protégée (visiteur → 401, autre membre → 403) |
+| Interface | Vitest, React Testing Library, MSW ; les tests visent les rôles et les libellés |
+| Base | Base neuve construite par les migrations, puis comparée au code |
+| Dépendances | `composer audit` : rien ne part tant qu'une faille connue est ouverte |
+
+GitHub lance le tout à chaque push sur `dev` et `main` ([`devops/ci.yml`](../devops/ci.yml)). `make deploie` attend ce
+résultat, sauvegarde la base, met en ligne, puis contrôle le site. Une mise en ligne ne fait qu'ajouter à la base :
+revenir à la version précédente reste toujours possible.

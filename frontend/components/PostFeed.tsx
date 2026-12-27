@@ -1,161 +1,125 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useInfinitePostsQuery, postKeys } from '@/api/posts'
+import { ArrowUp, Loader2 } from 'lucide-react'
+import { postKeys, useInfinitePostsQuery } from '@/api/posts'
 import { useUpdateFeedSortMutation } from '@/api/users'
-import { useAuthStore } from '@/stores/auth-store'
+import { PostCard } from '@/components/PostCard'
+import { PostCardSkeleton } from '@/components/PostCardSkeleton'
+import { Button } from '@/components/ui/button'
 import { useFeedMercure } from '@/hooks/useFeedMercure'
-import { PostCard } from './PostCard'
-import { Loader2, ArrowUp } from 'lucide-react'
+import { scrollBackToTopOf } from '@/lib/scroll'
+import { useAuthStore } from '@/stores/auth-store'
+import type { FeedSort } from '@/types/user'
 
-type Sort = 'chrono' | 'trending' | 'following'
+/** Publications qui peuvent se voir dès l'arrivée, sur un téléphone. */
+const FIRST_SCREEN_POSTS = 2
 
-function PostCardSkeleton() {
-  return (
-    <div aria-hidden="true" className="animate-pulse rounded-xl bg-boulio-card p-4">
-      <div className="flex items-center gap-3">
-        <div className="h-9 w-9 rounded-full bg-boulio-surface" />
-        <div className="space-y-1.5">
-          <div className="h-3 w-24 rounded bg-boulio-surface" />
-          <div className="h-2.5 w-16 rounded bg-boulio-surface" />
-        </div>
-      </div>
-      <div className="mt-3 space-y-2">
-        <div className="h-3 w-full rounded bg-boulio-surface" />
-        <div className="h-3 w-4/5 rounded bg-boulio-surface" />
-        <div className="h-3 w-3/5 rounded bg-boulio-surface" />
-      </div>
-      <div className="mt-4 flex gap-5">
-        <div className="h-4 w-10 rounded bg-boulio-surface" />
-        <div className="h-4 w-10 rounded bg-boulio-surface" />
-        <div className="h-4 w-10 rounded bg-boulio-surface" />
-      </div>
-    </div>
-  )
+const SORT_LABELS: Record<FeedSort, string> = {
+  chrono: 'Récents',
+  trending: 'Tendances',
+  following: 'Abonnements',
 }
 
 export function PostFeed() {
   const user = useAuthStore((s) => s.user)
-  const [sort, setSort] = useState<Sort>(user?.feedSort ?? 'trending')
+  const [sort, setSort] = useState<FeedSort>(user?.feedSort ?? 'trending')
+  const headerRef = useRef<HTMLElement>(null)
   const sentinelRef = useRef<HTMLDivElement>(null)
   const updateFeedSort = useUpdateFeedSortMutation()
   const queryClient = useQueryClient()
   const { newPostCount, reset: resetNewPosts } = useFeedMercure()
+  const { data, isLoading, isFetchingNextPage, hasNextPage, fetchNextPage } = useInfinitePostsQuery(sort)
 
-  function handleSortChange(newSort: Sort) {
+  // « Abonnements » n'a de sens que pour un membre connecté
+  const sorts: FeedSort[] = user ? ['chrono', 'trending', 'following'] : ['chrono', 'trending']
+  const posts = data?.pages.flatMap((page) => page.data) ?? []
+
+  function handleSortChange(newSort: FeedSort) {
     setSort(newSort)
     resetNewPosts()
-    if (user) {
-      updateFeedSort.mutate(newSort)
-    }
+    if (user) updateFeedSort.mutate(newSort)
   }
 
-  // Reset scroll au changement de tri
-  useEffect(() => {
-    document.querySelector<HTMLElement>('main.scrollbar-feed')?.scrollTo({ top: 0 })
-  }, [sort])
+  function handleShowNewPosts() {
+    void queryClient.invalidateQueries({ queryKey: postKeys.feed(sort) })
+    resetNewPosts()
+    if (headerRef.current) scrollBackToTopOf(headerRef.current)
+  }
 
-  const {
-    data,
-    isLoading,
-    isFetchingNextPage,
-    hasNextPage,
-    fetchNextPage,
-  } = useInfinitePostsQuery(sort)
-
-  // IntersectionObserver sur le sentinel
+  // La page suivante se demande quand la fin de la liste arrive à l'écran
   useEffect(() => {
-    const el = sentinelRef.current
-    if (!el) return
+    const sentinel = sentinelRef.current
+    if (!sentinel) return
 
     const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0].isIntersecting && hasNextPage && !isFetchingNextPage) {
-          fetchNextPage()
-        }
+      ([entry]) => {
+        if (entry.isIntersecting && hasNextPage && !isFetchingNextPage) void fetchNextPage()
       },
       { threshold: 0.1 },
     )
-
-    observer.observe(el)
+    observer.observe(sentinel)
     return () => observer.disconnect()
   }, [hasNextPage, isFetchingNextPage, fetchNextPage])
 
-  const posts = data?.pages.flatMap((p) => p.data) ?? []
-  const isEmpty = !isLoading && posts.length === 0
-
   return (
     <section aria-labelledby="feed-heading">
-      {/* Header */}
-      <header className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+      <header
+        ref={headerRef}
+        className="mb-4 flex scroll-mt-20 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between md:scroll-mt-6"
+      >
         <h2 id="feed-heading" className="font-comfortaa text-lg font-bold text-boulio-text">
           Publications
         </h2>
 
-        <div role="group" aria-label="Trier les publications" className="flex gap-1 rounded-lg bg-boulio-card p-1 self-start sm:self-auto">
-          {(['chrono', 'trending', ...(user ? ['following' as const] : [])] as Sort[]).map((s) => (
-            <button
+        <div
+          role="group"
+          aria-label="Trier les publications"
+          className="flex gap-1 self-start rounded-lg bg-boulio-card p-1 sm:self-auto"
+        >
+          {sorts.map((s) => (
+            <Button
               key={s}
               type="button"
+              variant={sort === s ? 'accent' : 'ghost'}
+              size="xs"
               onClick={() => handleSortChange(s)}
               aria-pressed={sort === s}
-              className={
-                sort === s
-                  ? 'cursor-pointer rounded-md bg-boulio-primary px-3 py-1.5 text-xs font-bold font-lato text-boulio-base transition-colors'
-                  : 'cursor-pointer rounded-md px-3 py-1.5 text-xs font-lato text-boulio-muted transition-colors hover:text-boulio-text'
-              }
             >
-              {s === 'chrono' ? 'Récents' : s === 'trending' ? 'Tendances' : 'Abonnements'}
-            </button>
+              {SORT_LABELS[s]}
+            </Button>
           ))}
         </div>
       </header>
 
-      {/* Bandeau nouveaux posts */}
-      {newPostCount > 0 && (
-        <button
-          type="button"
-          onClick={() => {
-            void queryClient.invalidateQueries({ queryKey: postKeys.feed(sort) })
-            resetNewPosts()
-            document.querySelector<HTMLElement>('main.scrollbar-feed')?.scrollTo({ top: 0, behavior: 'smooth' })
-          }}
-          className="mb-3 flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-boulio-primary/20 py-2.5 text-sm font-semibold text-boulio-primary transition-colors hover:bg-boulio-primary/30"
-        >
-          <ArrowUp size={16} aria-hidden="true" />
-          {newPostCount === 1
-            ? '1 nouvelle publication'
-            : `${newPostCount} nouvelles publications`}
-        </button>
-      )}
+      <div aria-live="polite">
+        {newPostCount > 0 && (
+          <Button type="button" variant="chip" onClick={handleShowNewPosts} className="mb-3 w-full">
+            <ArrowUp size={16} />
+            {newPostCount === 1 ? '1 nouvelle publication' : `${newPostCount} nouvelles publications`}
+          </Button>
+        )}
+      </div>
 
-      {/* Posts */}
-      <ul
-        className="space-y-4"
-        aria-busy={isLoading}
-        aria-label="Fil des publications"
-      >
+      <ul className="space-y-4" aria-busy={isLoading} aria-label="Fil des publications">
         {isLoading
-          ? Array.from({ length: 3 }).map((_, i) => (
+          ? Array.from({ length: 3 }, (_, i) => (
               <li key={i}>
                 <PostCardSkeleton />
               </li>
             ))
-          : posts.map((post) => (
+          : posts.map((post, i) => (
               <li key={post.id}>
-                <PostCard post={post} />
+                <PostCard post={post} isFirstScreen={i < FIRST_SCREEN_POSTS} />
               </li>
             ))}
       </ul>
 
-      {/* État vide */}
-      {isEmpty && (
-        <div className="mt-8 text-center">
-          <p className="font-lato text-sm text-boulio-muted">
-            {sort === 'following'
-              ? 'Aucune publication de tes abonnements.'
-              : 'Aucune publication pour le moment.'}
+      {!isLoading && posts.length === 0 && (
+        <div className="mt-8 text-center font-lato">
+          <p className="text-sm text-boulio-muted">
+            {sort === 'following' ? 'Aucune publication de tes abonnements.' : 'Aucune publication pour le moment.'}
           </p>
-          <p className="mt-1 font-lato text-xs text-boulio-muted/60">
+          <p className="mt-1 text-xs text-boulio-muted">
             {sort === 'following'
               ? 'Suis des membres pour voir leurs publications ici.'
               : 'Sois le premier à partager quelque chose !'}
@@ -163,11 +127,10 @@ export function PostFeed() {
         </div>
       )}
 
-      {/* Sentinel + spinner page suivante */}
       <div ref={sentinelRef} className="mt-4 flex justify-center py-4">
         {isFetchingNextPage && (
           <span role="status">
-            <Loader2 size={20} className="animate-spin text-boulio-muted" aria-hidden="true" />
+            <Loader2 size={20} className="animate-spin text-boulio-muted" />
             <span className="sr-only">Chargement des publications suivantes…</span>
           </span>
         )}

@@ -10,7 +10,7 @@ use App\Entity\User;
 use Symfony\Contracts\EventDispatcher\Event;
 
 /**
- * Dispatched when a user comments on a post.
+ * Un membre vient de commenter un post.
  */
 final class PostCommentedEvent extends Event
 {
@@ -18,5 +18,6 @@ final class PostCommentedEvent extends Event
         public readonly Post $post,
         public readonly Comment $comment,
         public readonly User $commenter,
-    ) {}
+    ) {
+    }
 }

@@ -10,9 +10,10 @@ export const Route = createFileRoute('/_app/')({
 function HomePage() {
   useSEO({
     title: 'Accueil',
-    description: 'Rejoignez la communauté pétanque : forum, articles, résultats FFPJP, vidéos YouTube et chat en temps réel.',
+    description: 'Rejoignez la communauté pétanque : forum, résultats FFPJP, vidéos YouTube et chat en temps réel.',
     canonical: '/',
-  });
+  })
+
   return (
     <div className="space-y-6">
       <HeroSection showButtons animateIllustration />

@@ -1,9 +1,7 @@
 # BOULIO — Modélisation BDD (MCD)
 
-**Référence** : boulio-cdc-fonctionnel.md + boulio-cdc-technique.md  
 **Outil** : Doctrine ORM + PostgreSQL  
-**Total** : 22 tables  
-**Version** : 1.1 — Février 2025  
+**Total** : 19 tables, hors résultats de concours
 
 ---
 
@@ -13,9 +11,8 @@
 - Les compteurs `postsCount` sur `ForumThread` sont **dénormalisés** selon le même principe.
 - `LIKE`, `REPOST`, `FOLLOW` et `BLOCK` ont une **clé primaire composite** (paire de FK) — garantit l'unicité sans id auto.
 - `REPORT` a quatre FK nullables — une seule renseignée selon le type de contenu signalé. Contrainte CHECK en PostgreSQL.
-- `FOLLOW` est modélisée en BDD mais sans logique métier développée dans le MVP.
 - `NOTIFICATION.data` est en JSON — stocke le contexte variable selon le type de notification.
-- Les résultats de concours FFPJP ne sont **pas persistés en base** — scrapés à la demande et cachés dans Redis.
+- Les résultats de concours FFPJP sont **enregistrés en base** par des relevés planifiés, dans leurs propres tables (non décrites ici), et lus à travers un cache Redis.
 - Les autorisations par ressource sont gérées par des **Voters Symfony** (ex: seul l'auteur ou un modérateur peut supprimer un post). Le champ `role` reste un string unique, la hiérarchie est gérée dans `security.yaml`.
 
 ---
@@ -39,24 +36,22 @@ Table centrale de l'application. Gère l'identité, le profil et le rôle.
 | city | string(100) | nullable | Ville facultative |
 | licenseNumber | string(50) | nullable | Numéro licence FFPJP |
 | ffpjpLevel | string(20) | nullable | `normal`, `honneur` ou `elite` (à vérifier) |
-| role | string(30) | NOT NULL | `user`, `contributor`, `contributor_confirmed`, `moderator`, `admin` |
+| role | string(30) | NOT NULL | `user`, `moderator`, `admin` |
 | isBanned | boolean | NOT NULL, default false | Bannissement |
 | isEmailVerified | boolean | NOT NULL, default false | Email vérifié |
 | emailVerifiedAt | datetime | nullable | Date de vérification email |
 | lastLoginAt | datetime | nullable | Dernière connexion |
 | createdAt | datetime | NOT NULL | Date d'inscription |
-| followersCount | int | NOT NULL, default 0 | Compteur dénormalisé abonnés (phase 13) |
-| followingCount | int | NOT NULL, default 0 | Compteur dénormalisé abonnements (phase 13) |
-| dmPreference | string(10) | NOT NULL, default 'everyone' | `everyone`, `following` ou `nobody` (phase 16) |
+| followersCount | int | NOT NULL, default 0 | Compteur dénormalisé abonnés |
+| followingCount | int | NOT NULL, default 0 | Compteur dénormalisé abonnements |
+| dmPreference | string(10) | NOT NULL, default 'everyone' | `everyone`, `following` ou `nobody` |
 | updatedAt | datetime | NOT NULL | Dernière modification |
 
 **Autorisations :** Voters Symfony pour les autorisations par ressource. Hiérarchie des rôles dans `security.yaml` :
 ```yaml
 role_hierarchy:
-    ROLE_CONTRIBUTOR: ROLE_USER
-    ROLE_CONTRIBUTOR_CONFIRMED: ROLE_CONTRIBUTOR
     ROLE_MODERATOR: ROLE_USER
-    ROLE_ADMIN: [ROLE_MODERATOR, ROLE_CONTRIBUTOR_CONFIRMED]
+    ROLE_ADMIN: ROLE_MODERATOR
 ```
 
 **Relations :**
@@ -65,8 +60,6 @@ role_hierarchy:
 - OneToMany → Comment
 - OneToMany → Like
 - OneToMany → Repost
-- OneToMany → Article
-- OneToMany → ArticleComment
 - OneToMany → ForumThread
 - OneToMany → ForumPost
 - OneToMany → ChatMessage
@@ -76,7 +69,7 @@ role_hierarchy:
 - OneToMany → Report (resolver)
 - OneToMany → BannedWord (createdBy)
 - OneToMany → ForumCategory (suggestedBy)
-- OneToMany → Follow (follower + followed — v2)
+- OneToMany → Follow (follower + followed)
 
 ---
 
@@ -132,21 +125,25 @@ incrementRepostsCount() / decrementRepostsCount()
 
 ## 4. POST_MEDIA
 
-Fichiers attachés à un post (images et PDF).
+Fichiers attachés à un post : images et documents (PDF, Word, Excel).
 
 | Colonne | Type | Contrainte | Description |
 |---------|------|-----------|-------------|
 | id | int | PK, auto | Identifiant |
-| filename | string(255) | NOT NULL | Chemin Flysystem |
-| type | string(10) | NOT NULL | `image` ou `pdf` |
-| position | int | NOT NULL | Ordre d'affichage (0 à 4) |
+| filename | string(255) | NOT NULL | Nom du fichier enregistré, jamais celui choisi par le membre |
+| originalName | string(255) | NOT NULL | Nom d'origine, pour le téléchargement |
+| type | string(10) | NOT NULL | `image` ou `document` |
+| mimeType | string(127) | NOT NULL | Type réel, lu dans le contenu du fichier |
+| size | int | NOT NULL | Taille en octets |
+| width, height | int | nullable | Dimensions d'une image, pour réserver sa place à l'écran |
+| position | int | NOT NULL | Ordre d'affichage |
 | post_id | int | FK → Post, NOT NULL | Post parent |
 
 **Contraintes métier :**
 - Max 5 images par post
-- Max 1 PDF par post
-- Images : JPG, PNG, WebP, max 5MB
-- PDF : max 10MB
+- Max 4 documents par post
+- Images : JPG, PNG, WebP, max 5 Mo, converties en WebP
+- Documents : max 10 Mo
 
 ---
 
@@ -192,49 +189,7 @@ Repost d'un post par un membre. Clé primaire composite (même principe que LIKE
 
 ---
 
-## 8. ARTICLE
-
-Article de blog rédigé par un Contributeur.
-
-| Colonne | Type | Contrainte | Description |
-|---------|------|-----------|-------------|
-| id | int | PK, auto | Identifiant |
-| title | string(255) | NOT NULL | Titre |
-| content | text | NOT NULL | Contenu (rich text) |
-| slug | string(255) | UK, NOT NULL | URL friendly |
-| coverImage | string | nullable | Chemin Flysystem vers l'image de couverture |
-| status | string(20) | NOT NULL | `draft`, `pending`, `published` |
-| isPinned | boolean | NOT NULL, default false | Épinglé à la une |
-| publishedAt | datetime | nullable | Date de publication |
-| createdAt | datetime | NOT NULL | Date de création |
-| updatedAt | datetime | NOT NULL | Dernière modification |
-| author_id | int | FK → User, NOT NULL | Auteur |
-
-**Règles métier :**
-- `Contributeur` → status `pending` à la création (validation Admin requise)
-- `Contributeur confirmé` → peut passer directement à `published`
-- Un seul article peut avoir `isPinned = true` à la fois
-- `coverImage` utilisée pour l'affichage à la une, les listes d'articles et les balises Open Graph
-
----
-
-## 9. ARTICLE_COMMENT
-
-Commentaire sur un article. Même structure que Comment.
-
-| Colonne | Type | Contrainte | Description |
-|---------|------|-----------|-------------|
-| id | int | PK, auto | Identifiant |
-| content | text | NOT NULL | Contenu |
-| isHidden | boolean | NOT NULL, default false | Masqué par modération |
-| createdAt | datetime | NOT NULL | Date |
-| user_id | int | FK → User, NOT NULL | Auteur |
-| article_id | int | FK → Article, NOT NULL | Article parent |
-| parent_id | int | FK → ArticleComment, nullable | Réponse (niveau 2 max) |
-
----
-
-## 10. FORUM_CATEGORY
+## 8. FORUM_CATEGORY
 
 Catégorie du forum. Gère aussi les suggestions des membres.
 
@@ -259,7 +214,7 @@ Catégorie du forum. Gère aussi les suggestions des membres.
 
 ---
 
-## 11. FORUM_THREAD
+## 9. FORUM_THREAD
 
 Sujet de discussion dans une catégorie.
 
@@ -285,7 +240,7 @@ updateLastPostAt(datetime $date)
 
 ---
 
-## 12. FORUM_POST
+## 10. FORUM_POST
 
 Message dans un thread de forum.
 
@@ -301,7 +256,7 @@ Message dans un thread de forum.
 
 ---
 
-## 13. CHAT_MESSAGE
+## 11. CHAT_MESSAGE
 
 Message du chat live global. Persisté pour afficher l'historique.
 
@@ -315,11 +270,11 @@ Message du chat live global. Persisté pour afficher l'historique.
 
 **Notes :**
 - Seuls les X derniers messages sont chargés au démarrage (ex: 50). Les nouveaux messages arrivent via Mercure en temps réel.
-- Le pipeline de modération (filtre mots interdits + API Perspective) s'applique aussi aux messages du chat.
+- Le pipeline de modération (filtre des mots interdits) s'applique aussi aux messages du chat.
 
 ---
 
-## 14. YOUTUBE_CHANNEL
+## 12. YOUTUBE_CHANNEL
 
 Chaîne YouTube pétanque référencée par l'Admin.
 
@@ -329,22 +284,25 @@ Chaîne YouTube pétanque référencée par l'Admin.
 | channelId | string(100) | UK, NOT NULL | ID YouTube de la chaîne |
 | name | string(255) | NOT NULL | Nom de la chaîne |
 | thumbnailUrl | string | nullable | URL miniature |
-| isLive | boolean | NOT NULL, default false | Statut live actuel |
-| lastVideoId | string(100) | nullable | ID de la dernière vidéo |
-| lastVideoTitle | string(255) | nullable | Titre de la dernière vidéo |
+| isLive | boolean | NOT NULL, default false | Statut live actuel (dénormalisé depuis `lives`) |
+| liveCount | smallint | NOT NULL, default 0 | Nombre de lives en cours (dénormalisé depuis `lives`) |
+| lives | json | NOT NULL | Tous les lives en cours, celui mis en avant en premier : `[{videoId, title, embeddable, startedAt}]` |
+| lastVideoId | string(100) | nullable | Live mis en avant, ou dernier live connu une fois terminé |
+| lastVideoTitle | string(255) | nullable | Titre du live mis en avant |
+| lastVideoEmbeddable | boolean | nullable | Intégration autorisée pour le live mis en avant |
 | lastCheckedAt | datetime | nullable | Dernière vérification API YouTube |
 | addedAt | datetime | NOT NULL | Date d'ajout |
 
 ---
 
-## 15. NOTIFICATION
+## 13. NOTIFICATION
 
 Notification in-app d'un membre.
 
 | Colonne | Type | Contrainte | Description |
 |---------|------|-----------|-------------|
 | id | int | PK, auto | Identifiant |
-| type | string(30) | NOT NULL | `like`, `comment`, `repost`, `reply`, `live`, `article`, `broadcast` |
+| type | string(30) | NOT NULL | `like`, `comment`, `repost`, `reply`, `live`, `broadcast` |
 | data | json | NOT NULL | Contexte variable selon le type |
 | isRead | boolean | NOT NULL, default false | Lue ou non |
 | createdAt | datetime | NOT NULL | Date |
@@ -358,32 +316,29 @@ Notification in-app d'un membre.
 // live
 { "channelName": "Pétanque Pro TV", "channelId": "UC..." }
 
-// article
-{ "articleTitle": "Les secrets du pointeur", "articleSlug": "secrets-pointeur" }
-
 // broadcast
 { "title": "Maintenance prévue", "message": "Boulio sera indisponible..." }
 ```
 
 ---
 
-## 16. NOTIFICATION_PREFERENCE
+## 14. NOTIFICATION_PREFERENCE
 
 Préférences de notifications par membre et par type.
 
 | Colonne | Type | Contrainte | Description |
 |---------|------|-----------|-------------|
 | id | int | PK, auto | Identifiant |
-| type | string(30) | NOT NULL | `like`, `comment`, `repost`, `reply`, `live`, `article`, `broadcast` |
+| type | string(30) | NOT NULL | `like`, `comment`, `repost`, `reply`, `live`, `broadcast` |
 | isEnabled | boolean | NOT NULL, default true | Activée ou non |
 | user_id | int | FK → User, NOT NULL | Membre |
 
 **Contrainte :** UNIQUE(user_id, type) — une préférence par type par membre.  
-**Note :** 7 lignes créées automatiquement à l'inscription (une par type, toutes à true).
+**Note :** 6 lignes créées automatiquement à l'inscription (une par type, toutes à true).
 
 ---
 
-## 17. REPORT
+## 15. REPORT
 
 Signalement d'un contenu. Une seule FK nullable renseignée selon le type.
 
@@ -399,9 +354,8 @@ Signalement d'un contenu. Une seule FK nullable renseignée selon le type.
 | post_id | int | FK → Post, nullable | Si signalement d'un post |
 | comment_id | int | FK → Comment, nullable | Si signalement d'un commentaire |
 | forumPost_id | int | FK → ForumPost, nullable | Si signalement d'un message forum |
-| articleComment_id | int | FK → ArticleComment, nullable | Si signalement d'un commentaire d'article |
 
-**Règle métier :** Exactement une des quatre FK (post_id, comment_id, forumPost_id, articleComment_id) doit être renseignée — validé en Service + contrainte CHECK PostgreSQL.
+**Règle métier :** Exactement une des trois FK (post_id, comment_id, forumPost_id) doit être renseignée — validé en Service + contrainte CHECK PostgreSQL.
 
 **Contrainte CHECK :**
 ```sql
@@ -409,15 +363,14 @@ ALTER TABLE report ADD CONSTRAINT chk_report_single_target
 CHECK (
     (post_id IS NOT NULL)::int +
     (comment_id IS NOT NULL)::int +
-    (forum_post_id IS NOT NULL)::int +
-    (article_comment_id IS NOT NULL)::int
+    (forum_post_id IS NOT NULL)::int
     = 1
 );
 ```
 
 ---
 
-## 18. BANNED_WORD
+## 16. BANNED_WORD
 
 Mots interdits configurés par l'Admin pour la modération automatique.
 
@@ -428,13 +381,13 @@ Mots interdits configurés par l'Admin pour la modération automatique.
 | createdAt | datetime | NOT NULL | Date d'ajout |
 | createdBy_id | int | FK → User, NOT NULL | Admin qui a ajouté |
 
-**Note :** Les mots sont également chargés dans un Set Redis au démarrage pour des vérifications ultra-rapides sans requête SQL.
+**Note :** la liste est lue en base au premier contrôle, puis gardée dans le cache Redis. Toute modification par un admin la recharge.
 
 ---
 
-## 19. FOLLOW
+## 17. FOLLOW
 
-Relation de follow asymétrique User → User. Logique métier implémentée en phase 13.
+Relation de follow asymétrique User → User.
 
 | Colonne | Type | Contrainte | Description |
 |---------|------|-----------|-------------|
@@ -446,9 +399,9 @@ Relation de follow asymétrique User → User. Logique métier implémentée en 
 
 ---
 
-## 20. BLOCK
+## 18. BLOCK
 
-Relation de blocage asymétrique User → User. Implémentée en phase 13.
+Relation de blocage asymétrique User → User.
 
 | Colonne | Type | Contrainte | Description |
 |---------|------|-----------|-------------|
@@ -461,9 +414,9 @@ Relation de blocage asymétrique User → User. Implémentée en phase 13.
 
 ---
 
-## 21. DIRECT_MESSAGE
+## 19. DIRECT_MESSAGE
 
-Messages privés entre deux membres. Temps réel via Mercure. Implémentée en phase 16.
+Messages privés entre deux membres. Temps réel via Mercure.
 
 | Colonne | Type | Contrainte | Description |
 |---------|------|-----------|-------------|
@@ -477,7 +430,7 @@ Messages privés entre deux membres. Temps réel via Mercure. Implémentée en p
 
 ---
 
-## 22. Récapitulatif des relations
+## 20. Récapitulatif des relations
 
 ```
 USER (1) ──────────── (N) OAUTH_ACCOUNT
@@ -485,8 +438,6 @@ USER (1) ──────────── (N) POST
 USER (1) ──────────── (N) COMMENT
 USER (1) ──────────── (N) LIKE
 USER (1) ──────────── (N) REPOST
-USER (1) ──────────── (N) ARTICLE
-USER (1) ──────────── (N) ARTICLE_COMMENT
 USER (1) ──────────── (N) FORUM_THREAD
 USER (1) ──────────── (N) FORUM_POST
 USER (1) ──────────── (N) CHAT_MESSAGE
@@ -508,8 +459,6 @@ POST (1) ──────────── (N) REPOST
 
 COMMENT (1) ────────── (N) COMMENT (parent → enfants, 2 niveaux max)
 
-ARTICLE (1) ─────────── (N) ARTICLE_COMMENT
-ARTICLE_COMMENT (1) ── (N) ARTICLE_COMMENT (parent → enfants, 2 niveaux max)
 
 FORUM_CATEGORY (1) ── (N) FORUM_THREAD
 FORUM_THREAD (1) ──── (N) FORUM_POST
@@ -517,7 +466,6 @@ FORUM_THREAD (1) ──── (N) FORUM_POST
 REPORT (N) ──────────── (0,1) POST
 REPORT (N) ──────────── (0,1) COMMENT
 REPORT (N) ──────────── (0,1) FORUM_POST
-REPORT (N) ──────────── (0,1) ARTICLE_COMMENT
 ```
 
 ---
@@ -539,15 +487,6 @@ CREATE INDEX idx_like_post ON "like"(post_id);
 
 -- Reposts par post
 CREATE INDEX idx_repost_post ON repost(post_id);
-
--- Articles
-CREATE INDEX idx_article_status ON article(status);
-CREATE INDEX idx_article_pinned ON article(is_pinned) WHERE is_pinned = true;
-CREATE INDEX idx_article_author ON article(author_id);
-
--- Commentaires articles
-CREATE INDEX idx_article_comment_article ON article_comment(article_id);
-CREATE INDEX idx_article_comment_parent ON article_comment(parent_id);
 
 -- Forum
 CREATE INDEX idx_forum_thread_category ON forum_thread(category_id);

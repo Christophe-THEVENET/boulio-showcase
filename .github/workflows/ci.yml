@@ -1,0 +1,37 @@
+# Contrôles qui tournent sur cet extrait. Les tests ont besoin de l'application entière : sa CI est
+# montrée dans devops/ci.yml.
+name: CI
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  qualite:
+    name: Style et taille des fichiers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      MAX_LINES: 300
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # 2.37.2
+        with:
+          php-version: '8.4'
+          tools: php-cs-fixer:3.95
+          coverage: none
+
+      - name: Style du code PHP (PSR-12)
+        run: php-cs-fixer check --diff
+
+      # Une classe ou un composant trop long fait plusieurs choses : on le découpe
+      - name: Taille des fichiers
+        run: |
+          find backend frontend -type f \( -name '*.php' -o -name '*.ts' -o -name '*.tsx' \) -exec wc -l {} + \
+            | awk -v max="$MAX_LINES" '$2 != "total" && $1 > max { print $2 " : " $1 " lignes, " max " au plus"; bad = 1 } END { exit bad }'
