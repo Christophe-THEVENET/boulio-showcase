@@ -1,0 +1,144 @@
+# CI de l'application complète, à chaque push sur `dev` et `main`. `make deploie` attend son résultat
+# et ne met rien en ligne tant qu'elle n'est pas verte.
+# Montrée ici pour lecture : la vitrine a la sienne, plus courte (.github/workflows/ci.yml).
+name: CI de l'application
+
+on:
+  push:
+    branches: [main, dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (Symfony)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: app
+          POSTGRES_DB: app
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U app"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+
+    # Valeurs de test, sans aucun secret
+    env:
+      DATABASE_URL: postgresql://app:app@127.0.0.1:5432/boulio?serverVersion=16&charset=utf8
+      REDIS_URL: redis://127.0.0.1:6379
+      JWT_PASSPHRASE: passphrase-de-ci-sans-valeur
+      # HS256 demande au moins 32 octets
+      MERCURE_JWT_SECRET: secret-mercure-de-ci-sans-valeur-0123456789
+      APP_PUBLIC_URL: http://localhost
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # 2.37.2
+        with:
+          php-version: '8.4'
+          extensions: intl, pdo_pgsql, pgsql, zip, gd, mbstring, xml, bcmath, sockets, pcntl, redis
+          tools: composer:v2
+          coverage: none
+
+      - name: Dossier de cache de Composer
+        id: composer-cache
+        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: composer-${{ hashFiles('backend/composer.lock') }}
+          restore-keys: composer-
+
+      - name: Dépendances
+        run: |
+          composer validate --no-check-publish
+          composer install --no-progress --no-interaction --prefer-dist
+
+      # Rien ne part en ligne tant qu'une faille connue est ouverte
+      - name: Failles connues des dépendances
+        run: composer audit
+
+      # Même contrôle que `make lint` ; `make fix` corrige
+      - name: Style du code (PSR-12)
+        run: vendor/bin/php-cs-fixer check --diff
+
+      - name: Clés JWT de test
+        run: php bin/console lexik:jwt:generate-keypair --skip-if-exists --env=test
+
+      # Chaque service reçoit ce que son constructeur demande
+      - name: Conteneur de services
+        run: php bin/console lint:container --env=test
+
+      # Base neuve construite par les migrations, comme sur un nouveau serveur
+      - name: Base de test
+        run: |
+          php bin/console doctrine:database:create --env=test --if-not-exists
+          php bin/console doctrine:migrations:migrate --env=test --no-interaction
+
+      # Le code et les migrations décrivent la même base (le script accepte quelques écarts sans effet)
+      - name: Le code et la base sont d'accord
+        run: ../scripts/verifie-schema.sh
+
+      - name: Tests
+        run: php vendor/bin/phpunit --no-progress
+
+  frontend:
+    name: Frontend (React)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Dépendances
+        run: npm ci
+
+      - name: Lint (ESLint)
+        run: npm run lint
+
+      - name: Tests
+        run: npm test
+
+      # Même construction qu'en production ; elle génère aussi les routes, dont tsc a besoin
+      - name: Construction de production
+        run: npm run build:docker
+
+      # La construction de production ne vérifie pas les types : cette étape s'en charge
+      - name: Types (TypeScript)
+        run: npx tsc -b

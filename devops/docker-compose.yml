@@ -1,3 +1,6 @@
+# Environnement de développement (extrait : `docker/php/php.ini` n'est pas publié ici).
+# Tous les ports sont liés à 127.0.0.1 : publiés sur 0.0.0.0, la base, Redis (sans mot de passe) et le
+# profileur de Symfony seraient joignables par tout le réseau local.
 services:
   php:
     build:
@@ -27,14 +30,15 @@ services:
       - boulio
 
   nginx:
-    image: nginx:1.25-alpine
+    image: nginx:1.30-alpine
     container_name: boulio_nginx
     restart: unless-stopped
     ports:
-      - "8000:80"
+      - "127.0.0.1:8000:80"
     volumes:
       - ./backend:/var/www/html
       - ./docker/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./docker/nginx/security-headers.inc:/etc/nginx/security-headers.inc:ro
     depends_on:
       - php
     networks:
@@ -45,7 +49,7 @@ services:
     container_name: boulio_postgres
     restart: unless-stopped
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     environment:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
@@ -65,7 +69,7 @@ services:
     container_name: boulio_redis
     restart: unless-stopped
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - redis_data:/data
     healthcheck:
@@ -108,11 +112,11 @@ services:
       - boulio
 
   mercure:
-    image: dunglas/mercure
+    image: dunglas/mercure:v0.21.11
     container_name: boulio_mercure
     restart: unless-stopped
     ports:
-      - "3000:80"
+      - "127.0.0.1:3000:80"
     environment:
       SERVER_NAME: ":80"
       MERCURE_PUBLISHER_JWT_KEY: ${MERCURE_JWT_SECRET}
